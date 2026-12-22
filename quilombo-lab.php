@@ -25,7 +25,7 @@ define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('QL_PLUGIN_VERSION', '1.0.4-fix-' . time());
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.0.3');
+define('QL_DB_VERSION', '1.1.0');
 
 /**
  * Classe principal do plugin
@@ -722,7 +722,10 @@ class QuilomboLaboratorio {
     public function check_database_integrity() {
         $installed_version = get_option('ql_database_version', '0.0.0');
         
-        if (version_compare($installed_version, QL_DB_VERSION, '<') || !$this->tables_exist()) {
+        $needs_update = version_compare($installed_version, QL_DB_VERSION, '<') || !$this->tables_exist();
+        
+        // Depois de uma falha, esperar antes de tentar de novo (ver install_or_update_database)
+        if ($needs_update && !get_transient('ql_database_error')) {
             $this->install_or_update_database();
         }
         
@@ -834,8 +837,7 @@ class QuilomboLaboratorio {
                 require_once QL_PLUGIN_PATH . 'includes/class-ql-database.php';
             }
             
-            // Criar tabelas principais do QL
-            $this->create_ql_tables();
+            QL_Database::migrate();
             
             $installed_version = get_option('ql_database_version', '0.0.0');
             if ($installed_version === '0.0.0') {
@@ -851,155 +853,6 @@ class QuilomboLaboratorio {
             set_transient('ql_database_error', $e->getMessage(), 300);
             error_log('QL: Erro ao atualizar banco - ' . $e->getMessage());
         }
-    }
-    
-    /**
-     * Criar tabelas essenciais do QL (independente do GC)
-     */
-    private function create_ql_tables() {
-        global $wpdb;
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-        $charset_collate = $wpdb->get_charset_collate();
-        
-        // Tabela principal de projetos (independente)
-        $sql1 = "CREATE TABLE {$wpdb->prefix}ql_projects (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            gc_projeto_id bigint(20) NULL,
-            name varchar(255) NOT NULL,
-            slug varchar(255) NOT NULL,
-            description longtext,
-            status varchar(50) DEFAULT 'active',
-            visibility varchar(50) DEFAULT 'public',
-            owner_id bigint(20) DEFAULT 1,
-            start_date date NULL,
-            end_date date NULL,
-            estimated_hours int(11) DEFAULT 0,
-            actual_hours int(11) DEFAULT 0,
-            progress_percentage int(11) DEFAULT 0,
-            priority varchar(50) DEFAULT 'normal',
-            color varchar(7) DEFAULT '#3498db',
-            settings longtext,
-            moodle_course_id bigint(20) NULL,
-            kanboard_project_id bigint(20) NULL,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY slug (slug),
-            KEY status (status),
-            KEY moodle_course_id (moodle_course_id)
-        ) $charset_collate;";
-        
-        // Mapeamentos Moodle
-        $sql2 = "CREATE TABLE {$wpdb->prefix}ql_moodle_mappings (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            moodle_course_id bigint(20) NOT NULL,
-            course_name varchar(255) NOT NULL,
-            course_shortname varchar(100) NOT NULL,
-            ql_project_id bigint(20) NOT NULL,
-            trilha_type varchar(50) DEFAULT 'aprendizagem',
-            is_collective tinyint(1) DEFAULT 0,
-            last_sync datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY moodle_course_id (moodle_course_id)
-        ) $charset_collate;";
-        
-        // Quadros
-        $sql3 = "CREATE TABLE {$wpdb->prefix}ql_boards (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            project_id bigint(20) NOT NULL,
-            name varchar(255) NOT NULL,
-            description longtext,
-            board_type varchar(50) DEFAULT 'kanban',
-            is_default tinyint(1) DEFAULT 0,
-            settings longtext,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY project_id (project_id)
-        ) $charset_collate;";
-        
-        // Colunas
-        $sql4 = "CREATE TABLE {$wpdb->prefix}ql_columns (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            board_id bigint(20) NOT NULL,
-            name varchar(255) NOT NULL,
-            position int(11) DEFAULT 0,
-            color varchar(7) DEFAULT '#3498db',
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY board_id (board_id)
-        ) $charset_collate;";
-        
-        // Tarefas
-        $sql5 = "CREATE TABLE {$wpdb->prefix}ql_tasks (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            column_id bigint(20) NOT NULL,
-            title varchar(255) NOT NULL,
-            description longtext,
-            assigned_user_id bigint(20) NULL,
-            position int(11) DEFAULT 0,
-            priority varchar(50) DEFAULT 'normal',
-            due_date date NULL,
-            status varchar(50) DEFAULT 'open',
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY column_id (column_id)
-        ) $charset_collate;";
-        
-        // Anexos
-        $sql6 = "CREATE TABLE {$wpdb->prefix}ql_attachments (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            task_id bigint(20) NOT NULL,
-            filename varchar(255) NOT NULL,
-            filepath varchar(500) NOT NULL,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY task_id (task_id)
-        ) $charset_collate;";
-        
-        // Membros do projeto
-        $sql7 = "CREATE TABLE {$wpdb->prefix}ql_project_members (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            project_id bigint(20) NOT NULL,
-            user_id bigint(20) NOT NULL,
-            role varchar(50) DEFAULT 'member',
-            permissions longtext,
-            joined_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY project_user (project_id, user_id)
-        ) $charset_collate;";
-        
-        // Metadados
-        $sql8 = "CREATE TABLE {$wpdb->prefix}ql_project_meta (
-            meta_id bigint(20) NOT NULL AUTO_INCREMENT,
-            project_id bigint(20) NOT NULL,
-            meta_key varchar(255) NOT NULL,
-            meta_value longtext,
-            PRIMARY KEY (meta_id),
-            UNIQUE KEY project_meta (project_id, meta_key)
-        ) $charset_collate;";
-        
-        // Trilha mappings
-        $sql9 = "CREATE TABLE {$wpdb->prefix}ql_trilha_mappings (
-            gc_projeto_id bigint(20) NOT NULL,
-            trilha_term_id bigint(20) DEFAULT 0,
-            wp_category_id bigint(20) DEFAULT 0,
-            wp_page_id bigint(20) DEFAULT 0,
-            ql_project_id bigint(20) DEFAULT 0,
-            data_sync datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (gc_projeto_id)
-        ) $charset_collate;";
-        
-        dbDelta($sql1);
-        dbDelta($sql2);
-        dbDelta($sql3);
-        dbDelta($sql4);
-        dbDelta($sql5);
-        dbDelta($sql6);
-        dbDelta($sql7);
-        dbDelta($sql8);
-        dbDelta($sql9);
     }
     
     /**

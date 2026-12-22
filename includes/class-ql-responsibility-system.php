@@ -353,6 +353,13 @@ class QL_Responsibility_System {
     public function vote_consultation($consultation_id, $vote, $comment = '', $voter_id = null) {
         global $wpdb;
         
+        // O formulário público usa os nomes à esquerda; a tabela, os da direita
+        $form_votes = ['support' => 'approve', 'concern' => 'needs_discussion', 'block' => 'reject'];
+        $vote = $form_votes[$vote] ?? $vote;
+        if (!in_array($vote, ['approve', 'reject', 'abstain', 'needs_discussion'], true)) {
+            return new WP_Error('invalid_vote', 'Tipo de voto inválido');
+        }
+        
         $voter_id = $voter_id ?: get_current_user_id();
         $votes_table = $wpdb->prefix . 'ql_consultation_votes';
         

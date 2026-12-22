@@ -379,19 +379,38 @@ class QL_Territories {
     }
     
     /**
+     * Guardar as coordenadas do núcleo nos metadados da instância
+     */
+    private function save_nucleo_coordinates($nucleo) {
+        global $wpdb;
+        
+        $metadata = json_decode($nucleo->metadata ?: '{}', true) ?: [];
+        $metadata['lat'] = (float) $nucleo->lat;
+        $metadata['lng'] = (float) $nucleo->lng;
+        
+        $wpdb->update(
+            $wpdb->prefix . 'ql_instances',
+            ['metadata' => wp_json_encode($metadata)],
+            ['id' => $nucleo->id],
+            ['%s'],
+            ['%d']
+        );
+    }
+    
+    /**
      * Obter núcleos do coletivo que possuem endereço físico
      */
     private function get_nucleos_with_address($coletivo_id) {
         global $wpdb;
         
         $nucleos = $wpdb->get_results($wpdb->prepare("
-            SELECT i.*, im.endereco_fisico, im.lat, im.lng
+            SELECT i.*, i.name AS nome, i.physical_address AS endereco_fisico,
+                JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lat')) AS lat, JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lng')) AS lng
             FROM {$wpdb->prefix}ql_instances i
-            LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
             WHERE i.parent_instance_id = %d
             AND i.type = 'nucleo'
             AND i.status = 'active'
-            AND (im.endereco_fisico IS NOT NULL AND im.endereco_fisico != '')
+            AND i.physical_address IS NOT NULL AND i.physical_address != ''
             ORDER BY i.created_at ASC
         ", $coletivo_id));
         
@@ -406,13 +425,7 @@ class QL_Territories {
                     $nucleo->lng = $geocoding_results[0]['lon'];
                     
                     // Salvar coordenadas para próxima vez
-                    $wpdb->update(
-                        $wpdb->prefix . 'ql_instance_meta',
-                        ['lat' => $nucleo->lat, 'lng' => $nucleo->lng],
-                        ['instance_id' => $nucleo->id],
-                        ['%f', '%f'],
-                        ['%d']
-                    );
+                    $this->save_nucleo_coordinates($nucleo);
                 }
             }
             
@@ -1412,9 +1425,9 @@ class QL_Territories {
         global $wpdb;
         
         $nucleo = $wpdb->get_row($wpdb->prepare("
-            SELECT i.*, im.endereco_fisico, im.lat, im.lng
+            SELECT i.*, i.name AS nome, i.physical_address AS endereco_fisico,
+                JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lat')) AS lat, JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lng')) AS lng
             FROM {$wpdb->prefix}ql_instances i
-            LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
             WHERE i.id = %d AND i.type = 'nucleo' AND i.status = 'active'
         ", $nucleo_id));
         
@@ -1430,13 +1443,7 @@ class QL_Territories {
                 $nucleo->lng = $geocoding_results[0]['lon'];
                 
                 // Salvar coordenadas
-                $wpdb->update(
-                    $wpdb->prefix . 'ql_instance_meta',
-                    ['lat' => $nucleo->lat, 'lng' => $nucleo->lng],
-                    ['instance_id' => $nucleo_id],
-                    ['%f', '%f'],
-                    ['%d']
-                );
+                $this->save_nucleo_coordinates($nucleo);
             }
         }
         
@@ -1483,9 +1490,8 @@ class QL_Territories {
             // Obter dados do núcleo
             global $wpdb;
             $nucleo = $wpdb->get_row($wpdb->prepare("
-                SELECT i.nome, im.endereco_fisico 
+                SELECT i.name AS nome, i.physical_address AS endereco_fisico 
                 FROM {$wpdb->prefix}ql_instances i
-                LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
                 WHERE i.id = %d
             ", $nucleo_id));
             

@@ -497,10 +497,15 @@ class QL_Admin {
                 // Se for admin, buscar todos os projetos
                 if (current_user_can('manage_options')) {
                     global $wpdb;
+                    // A tabela do Gestão Coletiva pode não existir: a integração é opcional
+                    $gc_table = $wpdb->prefix . 'gc_projetos';
+                    $has_gc = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($gc_table))) === $gc_table;
+                    $gc_select = $has_gc ? 'gc.nome' : 'NULL';
+                    $gc_join = $has_gc ? "LEFT JOIN {$gc_table} gc ON p.gc_projeto_id = gc.id" : '';
                     $all_projects = $wpdb->get_results("
-                        SELECT p.*, gc.nome as gc_nome 
+                        SELECT p.*, {$gc_select} as gc_nome 
                         FROM {$wpdb->prefix}ql_projects p 
-                        LEFT JOIN {$wpdb->prefix}gc_projetos gc ON p.gc_projeto_id = gc.id 
+                        {$gc_join} 
                         ORDER BY p.created_at DESC 
                         LIMIT 20
                     ");
@@ -1382,8 +1387,7 @@ class QL_Admin {
                 'project_id' => $project_id,
                 'user_id' => get_current_user_id(),
                 'status' => 'active',
-                'created_at' => current_time('mysql'),
-                'updated_at' => current_time('mysql')
+                'created_at' => current_time('mysql')
             ];
             
             $wpdb->insert($wpdb->prefix . 'ql_boards', $board_data);
@@ -1414,42 +1418,42 @@ class QL_Admin {
                     'title' => 'Configurar ambiente de desenvolvimento',
                     'description' => 'Instalar e configurar todas as ferramentas necessárias para o desenvolvimento do projeto.',
                     'column_id' => $column_ids[4], // Concluído
-                    'priority' => 2,
+                    'priority' => 'normal',
                     'status' => 'completed'
                 ],
                 [
                     'title' => 'Definir arquitetura do sistema',
                     'description' => 'Documentar a arquitetura técnica e definir padrões de desenvolvimento.',
                     'column_id' => $column_ids[4], // Concluído
-                    'priority' => 3,
+                    'priority' => 'high',
                     'status' => 'completed'
                 ],
                 [
                     'title' => 'Implementar autenticação de usuários',
                     'description' => 'Desenvolver sistema de login e controle de acesso.',
                     'column_id' => $column_ids[2], // Em Progresso
-                    'priority' => 3,
+                    'priority' => 'high',
                     'status' => 'in_progress'
                 ],
                 [
                     'title' => 'Criar dashboard administrativo',
                     'description' => 'Interface para administração do sistema.',
                     'column_id' => $column_ids[1], // Para Fazer
-                    'priority' => 2,
+                    'priority' => 'normal',
                     'status' => 'open'
                 ],
                 [
                     'title' => 'Implementar relatórios',
                     'description' => 'Sistema de relatórios e estatísticas.',
                     'column_id' => $column_ids[0], // Backlog
-                    'priority' => 1,
+                    'priority' => 'low',
                     'status' => 'open'
                 ],
                 [
                     'title' => 'Testes automatizados',
                     'description' => 'Criar suite de testes para garantir qualidade.',
                     'column_id' => $column_ids[0], // Backlog
-                    'priority' => 2,
+                    'priority' => 'normal',
                     'status' => 'open'
                 ]
             ];
@@ -1887,8 +1891,8 @@ class QL_Admin {
                                             <div class="ql-task-header">
                                                 <div class="ql-task-ref-container">
                                                     <span class="ql-task-ref"><?php echo esc_html($task->reference ?: $task->task_number ?: '#' . $task->id); ?></span>
-                                                    <?php if ($task->score > 0): ?>
-                                                        <span class="ql-task-score" title="Story Points">⭐ <?php echo $task->score; ?></span>
+                                                    <?php if ($task->story_points > 0): ?>
+                                                        <span class="ql-task-score" title="Story Points">⭐ <?php echo $task->story_points; ?></span>
                                                     <?php endif; ?>
                                                 </div>
                                                 <div class="ql-task-priority-container">
@@ -1936,11 +1940,11 @@ class QL_Admin {
                                             <?php endif; ?>
                                             
                                             <!-- Informações de tempo e data -->
-                                            <?php if ($task->time_estimated > 0 || $task->due_date): ?>
+                                            <?php if ($task->estimated_hours > 0 || $task->due_date): ?>
                                                 <div class="ql-task-meta">
-                                                    <?php if ($task->time_estimated > 0): ?>
-                                                        <span class="ql-task-time" title="Tempo estimado: <?php echo $task->time_estimated; ?>h">
-                                                            ⏱️ <?php echo number_format($task->time_estimated, 1); ?>h
+                                                    <?php if ($task->estimated_hours > 0): ?>
+                                                        <span class="ql-task-time" title="Tempo estimado: <?php echo $task->estimated_hours; ?>h">
+                                                            ⏱️ <?php echo number_format($task->estimated_hours, 1); ?>h
                                                         </span>
                                                     <?php endif; ?>
                                                     
@@ -3918,7 +3922,7 @@ class QL_Admin {
         
         // Integrações ativas
         $integrations = [
-            'moodle' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}ql_moodle_integrations WHERE sync_status = 'active'"),
+            'moodle' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}ql_moodle_mappings"),
             'gc_sync' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}gc_lab_sync_mappings WHERE sync_status = 'active'"),
             'user_sync' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}ql_user_mappings WHERE sync_status = 'synced'")
         ];
@@ -5199,8 +5203,8 @@ class QL_Admin {
                                 
                                 // Contar responsabilidades atribuídas
                                 $assigned_responsibilities = $wpdb->get_var("
-                                    SELECT COUNT(DISTINCT responsibility_type) 
-                                    FROM {$wpdb->prefix}ql_responsibility_assignments 
+                                    SELECT COUNT(DISTINCT responsibility_key) 
+                                    FROM {$wpdb->prefix}ql_responsibilities 
                                     WHERE status = 'active'
                                 ");
                                 
@@ -5277,10 +5281,12 @@ class QL_Admin {
                     $recent_activities = $wpdb->get_results("
                         SELECT 
                             'responsibility' as type,
-                            CONCAT('Responsabilidade ', responsibility_type, ' atribuída a ', assigned_to_name) as description,
-                            created_at as date_created
-                        FROM {$wpdb->prefix}ql_responsibility_assignments 
-                        WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                            CONCAT('Responsabilidade ', r.responsibility_key, ' atribuída a ', COALESCE(CASE r.assignee_type WHEN 'person' THEN u.display_name ELSE i.name END, '?')) as description,
+                            r.assigned_at as date_created
+                        FROM {$wpdb->prefix}ql_responsibilities r
+                        LEFT JOIN {$wpdb->users} u ON r.assignee_type = 'person' AND u.ID = r.assignee_id
+                        LEFT JOIN {$wpdb->prefix}ql_instances i ON r.assignee_type != 'person' AND i.id = r.assignee_id
+                        WHERE r.assigned_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
                         
                         UNION ALL
                         
@@ -5475,10 +5481,12 @@ class QL_Admin {
                             foreach ($responsibilities as $key => $responsibility):
                                 // Verificar quem tem esta responsabilidade atribuída
                                 $assignments = $wpdb->get_results($wpdb->prepare("
-                                    SELECT assigned_to_name, assigned_to_id, instance_id, created_at
-                                    FROM {$wpdb->prefix}ql_responsibility_assignments 
-                                    WHERE responsibility_type = %s AND status = 'active'
-                                    ORDER BY created_at DESC
+                                    SELECT CASE r.assignee_type WHEN 'person' THEN u.display_name ELSE i.name END AS assigned_to_name, r.assigned_at AS created_at
+                                    FROM {$wpdb->prefix}ql_responsibilities r
+                                    LEFT JOIN {$wpdb->users} u ON r.assignee_type = 'person' AND u.ID = r.assignee_id
+                                    LEFT JOIN {$wpdb->prefix}ql_instances i ON r.assignee_type != 'person' AND i.id = r.assignee_id
+                                    WHERE r.responsibility_key = %s AND r.status = 'active'
+                                    ORDER BY r.assigned_at DESC
                                 ", $key));
                             ?>
                                 <div class="ql-responsibility-card" style="border-left: 4px solid <?php echo $responsibility['color']; ?>">
@@ -5676,9 +5684,9 @@ class QL_Admin {
                 $consultations = $wpdb->get_results("
                     SELECT c.*, 
                            COUNT(cv.id) as total_votes,
-                           SUM(CASE WHEN cv.vote_type = 'support' THEN 1 ELSE 0 END) as support_votes,
-                           SUM(CASE WHEN cv.vote_type = 'concern' THEN 1 ELSE 0 END) as concern_votes,
-                           SUM(CASE WHEN cv.vote_type = 'block' THEN 1 ELSE 0 END) as block_votes
+                           SUM(CASE WHEN cv.vote = 'approve' THEN 1 ELSE 0 END) as support_votes,
+                           SUM(CASE WHEN cv.vote = 'needs_discussion' THEN 1 ELSE 0 END) as concern_votes,
+                           SUM(CASE WHEN cv.vote = 'reject' THEN 1 ELSE 0 END) as block_votes
                     FROM {$wpdb->prefix}ql_consultations c
                     LEFT JOIN {$wpdb->prefix}ql_consultation_votes cv ON c.id = cv.consultation_id
                     GROUP BY c.id
@@ -7462,13 +7470,12 @@ class QL_Admin {
         global $wpdb;
         
         $nucleos = $wpdb->get_results("
-            SELECT i.id, i.nome, im.endereco_fisico 
+            SELECT i.id, i.name AS nome, i.physical_address AS endereco_fisico 
             FROM {$wpdb->prefix}ql_instances i
-            LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
-            WHERE i.tipo = 'nucleo' 
-            AND i.status = 'ativo'
-            AND (im.endereco_fisico IS NOT NULL AND im.endereco_fisico != '')
-            ORDER BY i.nome ASC
+            WHERE i.type = 'nucleo' 
+            AND i.status = 'active'
+            AND i.physical_address IS NOT NULL AND i.physical_address != ''
+            ORDER BY i.name ASC
         ");
         
         foreach ($nucleos as $nucleo) {

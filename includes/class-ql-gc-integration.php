@@ -414,7 +414,7 @@ class QL_GC_Integration {
     private function generate_task_number($project_id) {
         global $wpdb;
         
-        $prefix = QL_Database::get_setting('task_number_prefix', 'QL');
+        $prefix = QL_Config::get_task_number_prefix();
         
         // Buscar último número para este projeto
         $last_number = $wpdb->get_var($wpdb->prepare(
@@ -461,8 +461,7 @@ class QL_GC_Integration {
             [
                 'project_id' => $project_id,
                 'user_id' => $user_id,
-                'role' => $role,
-                'is_active' => true
+                'role' => $role
             ]
         );
     }

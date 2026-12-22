@@ -199,10 +199,10 @@
                         ` : ''}
                     </div>
                     
-                    ${task.time_estimate ? `
+                    ${task.estimated_hours ? `
                         <div class="ql-task-estimate">
                             <label>Estimativa de tempo:</label>
-                            <span>${task.time_estimate} hora(s)</span>
+                            <span>${task.estimated_hours} hora(s)</span>
                         </div>
                     ` : ''}
                 </div>

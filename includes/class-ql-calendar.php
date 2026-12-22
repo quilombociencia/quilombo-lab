@@ -71,7 +71,7 @@ class QL_Calendar {
                 t.due_date,
                 t.status,
                 t.priority,
-                t.time_estimate,
+                t.estimated_hours,
                 t.created_at,
                 p.name as project_name,
                 p.id as project_id,
@@ -134,7 +134,7 @@ class QL_Calendar {
                 'project_name' => $task['project_name'],
                 'project_id' => $task['project_id'],
                 'assigned_user' => $task['assigned_user_name'],
-                'time_estimate' => $task['time_estimate'],
+                'time_estimate' => $task['estimated_hours'],
                 'created_at' => $task['created_at']
             ]
         ];

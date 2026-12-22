@@ -664,7 +664,7 @@ class QL_Shortcodes {
         if (isset($atts['mostrar']) && $atts['mostrar'] === 'meus' && is_user_logged_in()) {
             $where .= " AND (p.owner_id = %d OR p.id IN (
                 SELECT project_id FROM {$wpdb->prefix}ql_project_members
-                WHERE user_id = %d AND is_active = 1
+                WHERE user_id = %d
             ))";
             $params[] = get_current_user_id();
             $params[] = get_current_user_id();
@@ -679,7 +679,7 @@ class QL_Shortcodes {
             } else {
                 $where .= " AND (p.visibility = 'public' OR p.owner_id = %d OR p.id IN (
                     SELECT project_id FROM {$wpdb->prefix}ql_project_members
-                    WHERE user_id = %d AND is_active = 1
+                    WHERE user_id = %d
                 ))";
                 $params[] = get_current_user_id();
                 $params[] = get_current_user_id();
@@ -787,7 +787,7 @@ class QL_Shortcodes {
         global $wpdb;
         $is_member = $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}ql_project_members
-             WHERE project_id = %d AND user_id = %d AND is_active = 1",
+             WHERE project_id = %d AND user_id = %d",
             $project->id,
             $current_user_id
         ));

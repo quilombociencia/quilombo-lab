@@ -3690,10 +3690,7 @@ class QL_Moodle_Integration {
     private function store_circle_group_mapping($circle_id, $course_id, $group_id) {
         global $wpdb;
         
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
-        
-        // Criar tabela se não existir
-        $this->maybe_create_mappings_table();
+        $table_name = $wpdb->prefix . 'ql_moodle_instance_mappings';
         
         return $wpdb->replace(
             $table_name,
@@ -3715,10 +3712,7 @@ class QL_Moodle_Integration {
     private function store_nucleus_grouping_mapping($nucleus_id, $course_id, $grouping_id) {
         global $wpdb;
         
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
-        
-        // Criar tabela se não existir
-        $this->maybe_create_mappings_table();
+        $table_name = $wpdb->prefix . 'ql_moodle_instance_mappings';
         
         return $wpdb->replace(
             $table_name,
@@ -3740,7 +3734,7 @@ class QL_Moodle_Integration {
     private function get_circle_group_mapping($circle_id, $course_id) {
         global $wpdb;
         
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
+        $table_name = $wpdb->prefix . 'ql_moodle_instance_mappings';
         
         return $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM $table_name 
@@ -3750,41 +3744,6 @@ class QL_Moodle_Integration {
              AND moodle_object_type = 'group'",
             $circle_id, $course_id
         ), ARRAY_A);
-    }
-    
-    /**
-     * Criar tabela para mapeamentos Moodle se não existir
-     */
-    private function maybe_create_mappings_table() {
-        global $wpdb;
-        
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
-        
-        if ($wpdb->get_var("SHOW TABLES LIKE '$table_name'") === $table_name) {
-            return; // Tabela já existe
-        }
-        
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-        $charset_collate = $wpdb->get_charset_collate();
-        
-        $sql = "CREATE TABLE $table_name (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            ql_instance_id bigint(20) NOT NULL,
-            ql_instance_type varchar(50) NOT NULL,
-            moodle_course_id bigint(20) NOT NULL,
-            moodle_object_id bigint(20) NOT NULL,
-            moodle_object_type varchar(50) NOT NULL,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY mapping_unique (ql_instance_id, ql_instance_type, moodle_course_id, moodle_object_type),
-            KEY ql_instance (ql_instance_id, ql_instance_type),
-            KEY moodle_object (moodle_course_id, moodle_object_id, moodle_object_type)
-        ) $charset_collate;";
-        
-        dbDelta($sql);
-        
-        error_log("QL Moodle: Tabela de mapeamentos criada: $table_name");
     }
     
     /**
@@ -3861,8 +3820,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $data['project_id']
         ));
         
@@ -3898,10 +3857,9 @@ class QL_Moodle_Integration {
         foreach ($child_circles as $circle) {
             global $wpdb;
             $course_mapping = $wpdb->get_row($wpdb->prepare(
-                "SELECT DISTINCT pm.moodle_course_id 
-                 FROM {$wpdb->prefix}ql_project_moodle_mapping pm
-                 JOIN {$wpdb->prefix}ql_projects p ON pm.project_id = p.id
-                 WHERE p.id IN (
+                "SELECT DISTINCT p.moodle_course_id 
+                 FROM {$wpdb->prefix}ql_projects p
+                 WHERE p.moodle_course_id IS NOT NULL AND p.id IN (
                      SELECT project_id FROM {$wpdb->prefix}ql_instances 
                      WHERE id = %d AND project_id IS NOT NULL
                  )",
@@ -4076,8 +4034,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $project_id
         ));
         
@@ -4129,8 +4087,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $context_id
         ));
         
@@ -4154,8 +4112,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $context_id
         ));
         
@@ -4381,8 +4339,9 @@ class QL_Moodle_Integration {
         
         // Buscar todos os projetos que têm cursos Moodle mapeados
         $project_mappings = $wpdb->get_results("
-            SELECT project_id, moodle_course_id 
-            FROM {$wpdb->prefix}ql_project_moodle_mapping
+            SELECT id AS project_id, moodle_course_id 
+            FROM {$wpdb->prefix}ql_projects
+            WHERE moodle_course_id IS NOT NULL
         ");
         
         if (empty($project_mappings)) {
@@ -4440,7 +4399,8 @@ class QL_Moodle_Integration {
         // Buscar cursos que têm projetos mapeados
         $mapped_courses = $wpdb->get_col("
             SELECT DISTINCT moodle_course_id 
-            FROM {$wpdb->prefix}ql_project_moodle_mapping
+            FROM {$wpdb->prefix}ql_projects
+            WHERE moodle_course_id IS NOT NULL
         ");
         
         if (empty($mapped_courses)) {

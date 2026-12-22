@@ -132,8 +132,8 @@ class QL_Project {
             'gc_projeto_id' => !empty($data['gc_projeto_id']) ? intval($data['gc_projeto_id']) : null,
             'moodle_course_id' => !empty($data['moodle_course_id']) ? intval($data['moodle_course_id']) : null,
             'project_type' => !empty($data['project_type']) ? sanitize_text_field($data['project_type']) : 'creation',
-            'activation_ready' => false,
-            'circle_complete' => false,
+            'activation_ready' => 0,
+            'circle_complete' => 0,
             'created_at' => current_time('mysql'),
             'updated_at' => current_time('mysql'),
             'metadata' => json_encode([

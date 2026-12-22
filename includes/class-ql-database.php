@@ -20,291 +20,329 @@ class QL_Database {
     }
     
     private function __construct() {
-        // Verificar se tabelas precisam ser atualizadas
-        add_action('plugins_loaded', [$this, 'maybe_upgrade_database']);
+        // A migração é disparada por Quilombo_Laboratorio::check_database_integrity()
     }
     
     /**
-     * Criar todas as tabelas necessárias
+     * Definição única das tabelas centrais do plugin.
+     *
+     * Toda mudança de esquema deve ser feita aqui, junto com o aumento de QL_DB_VERSION.
+     * As colunas são lidas pelo dbDelta: uma por linha, sem comentários nem chaves estrangeiras.
      */
-    public static function create_tables() {
+    private static function get_schema() {
+        return [
+            'ql_projects' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                gc_projeto_id bigint(20) NULL,
+                name varchar(255) NOT NULL,
+                slug varchar(255) NOT NULL,
+                description longtext,
+                status varchar(50) DEFAULT 'active',
+                visibility varchar(50) DEFAULT 'public',
+                owner_id bigint(20) DEFAULT 1,
+                start_date date NULL,
+                end_date date NULL,
+                estimated_hours int(11) DEFAULT 0,
+                actual_hours int(11) DEFAULT 0,
+                progress_percentage int(11) DEFAULT 0,
+                priority varchar(50) DEFAULT 'normal',
+                color varchar(7) DEFAULT '#3498db',
+                settings longtext,
+                moodle_course_id bigint(20) NULL,
+                kanboard_project_id bigint(20) NULL,
+                featured_image_id bigint(20) NULL,
+                project_type varchar(50) DEFAULT 'creation',
+                activation_ready tinyint(1) DEFAULT 0,
+                circle_complete tinyint(1) DEFAULT 0,
+                is_coletivo tinyint(1) DEFAULT 0,
+                wordpress_page_id bigint(20) NULL,
+                metadata longtext,
+                created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY slug (slug),
+                KEY status (status),
+                KEY owner_id (owner_id),
+                KEY gc_projeto_id (gc_projeto_id),
+                KEY moodle_course_id (moodle_course_id)",
+            
+            'ql_moodle_mappings' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                moodle_course_id bigint(20) NOT NULL,
+                course_name varchar(255) NOT NULL,
+                course_shortname varchar(100) NOT NULL,
+                ql_project_id bigint(20) NOT NULL,
+                trilha_type varchar(50) DEFAULT 'aprendizagem',
+                is_collective tinyint(1) DEFAULT 0,
+                last_sync datetime DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                UNIQUE KEY moodle_course_id (moodle_course_id)",
+            
+            // Círculos e núcleos <-> grupos e agrupamentos do Moodle
+            'ql_moodle_instance_mappings' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                ql_instance_id bigint(20) NOT NULL,
+                ql_instance_type varchar(50) NOT NULL,
+                moodle_course_id bigint(20) NOT NULL,
+                moodle_object_id bigint(20) NOT NULL,
+                moodle_object_type varchar(50) NOT NULL,
+                created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                UNIQUE KEY mapping_unique (ql_instance_id,ql_instance_type,moodle_course_id,moodle_object_type)",
+            
+            'ql_boards' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                project_id bigint(20) NOT NULL,
+                user_id bigint(20) NULL,
+                name varchar(255) NOT NULL,
+                description longtext,
+                board_type varchar(50) DEFAULT 'kanban',
+                is_default tinyint(1) DEFAULT 0,
+                status varchar(50) DEFAULT 'active',
+                settings longtext,
+                created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY project_id (project_id)",
+            
+            'ql_columns' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                board_id bigint(20) NOT NULL,
+                name varchar(255) NOT NULL,
+                description text,
+                position int(11) DEFAULT 0,
+                task_limit int(11) DEFAULT 0,
+                color varchar(7) DEFAULT '#3498db',
+                hide_in_dashboard tinyint(1) DEFAULT 0,
+                created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                updated_at datetime DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY board_id (board_id)",
+            
+            'ql_tasks' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                project_id bigint(20) NULL,
+                board_id bigint(20) NULL,
+                column_id bigint(20) NOT NULL,
+                title varchar(255) NOT NULL,
+                description longtext,
+                task_number varchar(50) NULL,
+                reference varchar(100) NULL,
+                creator_id bigint(20) NULL,
+                owner_id bigint(20) NULL,
+                assigned_user_id bigint(20) NULL,
+                position int(11) DEFAULT 0,
+                priority varchar(50) DEFAULT 'normal',
+                start_date date NULL,
+                due_date date NULL,
+                status varchar(50) DEFAULT 'open',
+                estimated_hours decimal(8,2) DEFAULT 0,
+                actual_hours decimal(8,2) DEFAULT 0,
+                story_points int(11) DEFAULT 0,
+                estimated_cost decimal(10,2) DEFAULT 0,
+                actual_cost decimal(10,2) DEFAULT 0,
+                gc_lancamento_id bigint(20) NULL,
+                kanboard_task_id bigint(20) NULL,
+                color varchar(7) NULL,
+                color_id varchar(20) NULL,
+                tags text,
+                created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY column_id (column_id),
+                KEY project_id (project_id),
+                KEY board_id (board_id),
+                KEY assigned_user_id (assigned_user_id),
+                KEY due_date (due_date)",
+            
+            'ql_task_activities' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                task_id bigint(20) NOT NULL,
+                user_id bigint(20) NOT NULL,
+                activity_type varchar(50) DEFAULT 'comment',
+                content text,
+                metadata longtext,
+                created_at datetime DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY task_id (task_id),
+                KEY user_id (user_id)",
+            
+            'ql_attachments' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                task_id bigint(20) NOT NULL,
+                user_id bigint(20) NULL,
+                filename varchar(255) NOT NULL,
+                filepath varchar(500) NOT NULL,
+                filesize bigint(20) DEFAULT 0,
+                created_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY task_id (task_id)",
+            
+            // Quem sai do projeto tem a linha excluída: existir aqui significa ser membro
+            'ql_project_members' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                project_id bigint(20) NOT NULL,
+                user_id bigint(20) NOT NULL,
+                role varchar(50) DEFAULT 'member',
+                permissions longtext,
+                joined_at timestamp DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                UNIQUE KEY project_user (project_id,user_id),
+                KEY user_id (user_id)",
+            
+            'ql_project_meta' => "meta_id bigint(20) NOT NULL AUTO_INCREMENT,
+                project_id bigint(20) NOT NULL,
+                meta_key varchar(255) NOT NULL,
+                meta_value longtext,
+                PRIMARY KEY  (meta_id),
+                UNIQUE KEY project_meta (project_id,meta_key)",
+            
+            'ql_trilha_mappings' => "gc_projeto_id bigint(20) NOT NULL,
+                trilha_term_id bigint(20) DEFAULT 0,
+                wp_category_id bigint(20) DEFAULT 0,
+                wp_page_id bigint(20) DEFAULT 0,
+                ql_project_id bigint(20) DEFAULT 0,
+                data_sync datetime DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (gc_projeto_id)",
+            
+            'ql_user_mappings' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                wp_user_id bigint(20) NOT NULL,
+                moodle_user_id bigint(20) NULL,
+                gc_user_id bigint(20) NULL,
+                kanboard_user_id bigint(20) NULL,
+                email varchar(255) NOT NULL,
+                sync_status varchar(50) DEFAULT 'active',
+                last_sync datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                created_at datetime DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                UNIQUE KEY wp_user_id (wp_user_id),
+                UNIQUE KEY email (email),
+                KEY moodle_user_id (moodle_user_id),
+                KEY sync_status (sync_status)",
+            
+            'ql_project_templates' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                name varchar(255) NOT NULL,
+                description text,
+                template_type varchar(50) DEFAULT 'custom',
+                template_data longtext,
+                is_active tinyint(1) DEFAULT 1,
+                created_by bigint(20) NULL,
+                created_at datetime DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY  (id),
+                KEY template_type (template_type)",
+        ];
+    }
+    
+    /**
+     * Criar ou completar as tabelas e ajustar os dados existentes.
+     * Só acrescenta tabelas, colunas e índices; não remove nenhuma coluna.
+     *
+     * @throws Exception se alguma coluna esperada não existir ao final
+     */
+    public static function migrate() {
         global $wpdb;
         
-        $charset_collate = $wpdb->get_charset_collate();
-        $tables = [];
-        
-        // Tabela de projetos do laboratório (estende GC_Projetos)
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_projects (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            gc_projeto_id int(11) NULL COMMENT 'FK para wp_gc_projetos (opcional)',
-            name varchar(255) NOT NULL,
-            slug varchar(255) NOT NULL UNIQUE,
-            description text,
-            status enum('active', 'archived', 'completed', 'on_hold') DEFAULT 'active',
-            visibility enum('public', 'private', 'team') DEFAULT 'team',
-            owner_id int(11) NOT NULL COMMENT 'FK para wp_users.ID',
-            start_date date NULL,
-            end_date date NULL,
-            estimated_hours int(11) DEFAULT 0,
-            actual_hours int(11) DEFAULT 0,
-            progress_percentage int(3) DEFAULT 0,
-            priority enum('low', 'normal', 'high', 'urgent') DEFAULT 'normal',
-            color varchar(7) DEFAULT '#3498db',
-            settings json COMMENT 'Configurações específicas do projeto',
-            moodle_course_id int(11) NULL COMMENT 'ID do curso no Moodle',
-            kanboard_project_id int(11) NULL COMMENT 'ID no Kanboard original (para migração)',
-            featured_image_id int(11) NULL COMMENT 'ID da imagem destacada (wp_posts attachment)',
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY gc_projeto_id (gc_projeto_id),
-            KEY owner_id (owner_id),
-            KEY status (status),
-            KEY moodle_course_id (moodle_course_id)
-        ) $charset_collate;";
-        
-        // Tabela de boards (múltiplos boards por projeto)
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_boards (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            project_id int(11) NOT NULL,
-            name varchar(255) NOT NULL,
-            description text,
-            board_type enum('kanban', 'scrum', 'calendar', 'timeline') DEFAULT 'kanban',
-            is_default boolean DEFAULT FALSE,
-            settings json COMMENT 'Configurações do board',
-            position int(11) DEFAULT 0,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY project_id (project_id),
-            CONSTRAINT fk_ql_boards_project FOREIGN KEY (project_id) REFERENCES {$wpdb->prefix}ql_projects(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela de colunas do board
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_columns (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            board_id int(11) NOT NULL,
-            name varchar(255) NOT NULL,
-            description text,
-            position int(11) NOT NULL DEFAULT 0,
-            task_limit int(11) DEFAULT 0 COMMENT 'WIP limit',
-            color varchar(7) DEFAULT '#34495e',
-            column_type enum('backlog', 'active', 'done', 'custom') DEFAULT 'custom',
-            auto_actions json COMMENT 'Ações automáticas quando tarefa entra/sai',
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY board_id (board_id),
-            CONSTRAINT fk_ql_columns_board FOREIGN KEY (board_id) REFERENCES {$wpdb->prefix}ql_boards(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela de swimlanes (raias)
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_swimlanes (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            board_id int(11) NOT NULL,
-            name varchar(255) NOT NULL,
-            description text,
-            position int(11) NOT NULL DEFAULT 0,
-            color varchar(7) DEFAULT '#95a5a6',
-            is_active boolean DEFAULT TRUE,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY board_id (board_id),
-            CONSTRAINT fk_ql_swimlanes_board FOREIGN KEY (board_id) REFERENCES {$wpdb->prefix}ql_boards(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela principal de tarefas
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_tasks (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            project_id int(11) NOT NULL,
-            board_id int(11) NOT NULL,
-            column_id int(11) NOT NULL,
-            swimlane_id int(11) NULL,
-            title varchar(500) NOT NULL,
-            description text,
-            task_number varchar(50) NOT NULL COMMENT 'Número único da tarefa (ex: QL-001)',
-            status enum('open', 'in_progress', 'review', 'completed', 'cancelled') DEFAULT 'open',
-            priority enum('low', 'normal', 'high', 'urgent') DEFAULT 'normal',
-            task_type enum('feature', 'bug', 'improvement', 'research', 'documentation') DEFAULT 'feature',
-            
-            -- Usuários
-            creator_id int(11) NOT NULL,
-            assigned_user_id int(11) NULL,
-            owner_id int(11) NULL,
-            
-            -- Datas
-            start_date datetime NULL,
-            due_date datetime NULL,
-            completed_at datetime NULL,
-            
-            -- Estimativas e tracking
-            estimated_hours decimal(8,2) DEFAULT 0,
-            actual_hours decimal(8,2) DEFAULT 0,
-            story_points int(11) DEFAULT 0,
-            
-            -- Financeiro (integração com Gestão Coletiva)
-            estimated_cost decimal(10,2) DEFAULT 0,
-            actual_cost decimal(10,2) DEFAULT 0,
-            gc_lancamento_id int(11) NULL COMMENT 'FK para wp_gc_lancamentos',
-            
-            -- Hierarquia de tarefas
-            parent_task_id int(11) NULL COMMENT 'Tarefa pai para subtarefas',
-            
-            -- Posicionamento
-            position int(11) DEFAULT 0,
-            
-            -- Metadados
-            color varchar(7) DEFAULT '#ffffff',
-            tags text COMMENT 'Tags separadas por vírgula',
-            custom_fields json COMMENT 'Campos customizados',
-            
-            -- Integração externa
-            kanboard_task_id int(11) NULL COMMENT 'ID no Kanboard original',
-            moodle_activity_id int(11) NULL COMMENT 'Atividade relacionada no Moodle',
-            
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            
-            PRIMARY KEY (id),
-            UNIQUE KEY task_number (task_number),
-            KEY project_id (project_id),
-            KEY board_id (board_id),
-            KEY column_id (column_id),
-            KEY swimlane_id (swimlane_id),
-            KEY creator_id (creator_id),
-            KEY assigned_user_id (assigned_user_id),
-            KEY status (status),
-            KEY priority (priority),
-            KEY due_date (due_date),
-            KEY parent_task_id (parent_task_id),
-            KEY gc_lancamento_id (gc_lancamento_id),
-            
-            CONSTRAINT fk_ql_tasks_project FOREIGN KEY (project_id) REFERENCES {$wpdb->prefix}ql_projects(id) ON DELETE CASCADE,
-            CONSTRAINT fk_ql_tasks_board FOREIGN KEY (board_id) REFERENCES {$wpdb->prefix}ql_boards(id) ON DELETE CASCADE,
-            CONSTRAINT fk_ql_tasks_column FOREIGN KEY (column_id) REFERENCES {$wpdb->prefix}ql_columns(id),
-            CONSTRAINT fk_ql_tasks_swimlane FOREIGN KEY (swimlane_id) REFERENCES {$wpdb->prefix}ql_swimlanes(id),
-            CONSTRAINT fk_ql_tasks_parent FOREIGN KEY (parent_task_id) REFERENCES {$wpdb->prefix}ql_tasks(id)
-        ) $charset_collate;";
-        
-        // Tabela de comentários/atividades das tarefas
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_task_activities (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            task_id int(11) NOT NULL,
-            user_id int(11) NOT NULL,
-            activity_type enum('comment', 'status_change', 'assignment', 'file_upload', 'time_log', 'system') DEFAULT 'comment',
-            content text,
-            old_value varchar(255) NULL COMMENT 'Valor anterior para mudanças',
-            new_value varchar(255) NULL COMMENT 'Novo valor para mudanças',
-            metadata json COMMENT 'Dados adicionais da atividade',
-            is_private boolean DEFAULT FALSE,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY task_id (task_id),
-            KEY user_id (user_id),
-            KEY activity_type (activity_type),
-            CONSTRAINT fk_ql_activities_task FOREIGN KEY (task_id) REFERENCES {$wpdb->prefix}ql_tasks(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela de anexos
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_attachments (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            task_id int(11) NOT NULL,
-            user_id int(11) NOT NULL,
-            filename varchar(255) NOT NULL,
-            original_filename varchar(255) NOT NULL,
-            file_path varchar(500) NOT NULL,
-            file_size int(11) NOT NULL,
-            mime_type varchar(100) NOT NULL,
-            is_image boolean DEFAULT FALSE,
-            uploaded_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY task_id (task_id),
-            KEY user_id (user_id),
-            CONSTRAINT fk_ql_attachments_task FOREIGN KEY (task_id) REFERENCES {$wpdb->prefix}ql_tasks(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela de membros do projeto
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_project_members (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            project_id int(11) NOT NULL,
-            user_id int(11) NOT NULL,
-            role enum('viewer', 'member', 'coordinator', 'manager') DEFAULT 'member',
-            permissions json COMMENT 'Permissões específicas',
-            joined_at datetime DEFAULT CURRENT_TIMESTAMP,
-            is_active boolean DEFAULT TRUE,
-            PRIMARY KEY (id),
-            UNIQUE KEY project_user (project_id, user_id),
-            KEY project_id (project_id),
-            KEY user_id (user_id),
-            CONSTRAINT fk_ql_members_project FOREIGN KEY (project_id) REFERENCES {$wpdb->prefix}ql_projects(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela de time tracking
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_time_tracking (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            task_id int(11) NOT NULL,
-            user_id int(11) NOT NULL,
-            start_time datetime NOT NULL,
-            end_time datetime NULL,
-            duration_minutes int(11) NULL COMMENT 'Duração em minutos',
-            description text,
-            billable boolean DEFAULT TRUE,
-            hourly_rate decimal(10,2) DEFAULT 0,
-            is_active boolean DEFAULT FALSE COMMENT 'Se está rodando atualmente',
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY task_id (task_id),
-            KEY user_id (user_id),
-            KEY start_time (start_time),
-            CONSTRAINT fk_ql_time_task FOREIGN KEY (task_id) REFERENCES {$wpdb->prefix}ql_tasks(id) ON DELETE CASCADE
-        ) $charset_collate;";
-        
-        // Tabela de templates de projeto
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_project_templates (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            name varchar(255) NOT NULL,
-            description text,
-            template_type enum('trilha_aprendizagem', 'trilha_pesquisa', 'trilha_criacao', 'custom') DEFAULT 'custom',
-            template_data json NOT NULL COMMENT 'Estrutura do template (boards, columns, tasks padrão)',
-            is_active boolean DEFAULT TRUE,
-            created_by int(11) NOT NULL,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY template_type (template_type),
-            KEY created_by (created_by)
-        ) $charset_collate;";
-        
-        // Tabela de configurações do plugin
-        $tables[] = "CREATE TABLE {$wpdb->prefix}ql_settings (
-            id int(11) NOT NULL AUTO_INCREMENT,
-            setting_key varchar(255) NOT NULL UNIQUE,
-            setting_value longtext,
-            setting_type enum('string', 'number', 'boolean', 'json', 'array') DEFAULT 'string',
-            description text,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY setting_key (setting_key)
-        ) $charset_collate;";
-        
-        // Executar criação das tabelas
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+        $charset_collate = $wpdb->get_charset_collate();
         
-        foreach ($tables as $table_sql) {
-            dbDelta($table_sql);
+        foreach (self::get_schema() as $table => $definition) {
+            dbDelta("CREATE TABLE {$wpdb->prefix}{$table} (\n{$definition}\n) {$charset_collate};");
         }
         
-        // Inserir dados padrão
-        self::insert_default_data();
+        $missing = self::get_missing_columns();
+        if ($missing) {
+            throw new Exception('Colunas ausentes após a migração: ' . implode(', ', $missing));
+        }
         
-        // Atualizar versão do banco
-        update_option('ql_database_version', QL_PLUGIN_VERSION);
-        
-        error_log('Quilombo Laboratório: Tabelas criadas com sucesso');
+        self::backfill_data();
+        self::normalize_contestation_votes();
+        self::insert_default_templates();
     }
     
     /**
-     * Inserir dados padrão
+     * Comparar o esquema definido com o banco real
      */
-    private static function insert_default_data() {
+    public static function get_missing_columns() {
+        global $wpdb;
+        
+        $missing = [];
+        foreach (self::get_schema() as $table => $definition) {
+            $existing = $wpdb->get_col($wpdb->prepare(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s",
+                $wpdb->prefix . $table
+            ));
+            
+            foreach (explode("\n", $definition) as $line) {
+                $column = strtok(trim($line), ' ');
+                if (in_array($column, ['PRIMARY', 'UNIQUE', 'KEY'], true)) {
+                    continue;
+                }
+                if (!in_array($column, $existing, true)) {
+                    $missing[] = "{$table}.{$column}";
+                }
+            }
+        }
+        
+        return $missing;
+    }
+    
+    /**
+     * Preencher as colunas novas a partir dos dados que já existiam
+     */
+    private static function backfill_data() {
+        global $wpdb;
+        $p = $wpdb->prefix;
+        
+        $wpdb->query(
+            "UPDATE {$p}ql_tasks t
+             JOIN {$p}ql_columns c ON c.id = t.column_id
+             JOIN {$p}ql_boards b ON b.id = c.board_id
+             SET t.board_id = b.id, t.project_id = b.project_id, t.updated_at = t.updated_at
+             WHERE t.board_id IS NULL OR t.project_id IS NULL"
+        );
+        
+        // O projeto coletivo já era marcado no mapeamento do Moodle
+        if (!$wpdb->get_var("SELECT COUNT(*) FROM {$p}ql_projects WHERE is_coletivo = 1")) {
+            $wpdb->query(
+                "UPDATE {$p}ql_projects p
+                 JOIN {$p}ql_moodle_mappings m ON m.ql_project_id = p.id AND m.is_collective = 1
+                 SET p.is_coletivo = 1, p.updated_at = p.updated_at"
+            );
+        }
+    }
+    
+    /**
+     * Votos gravados com instance_context NULL escapavam da chave única.
+     * Fica o voto mais recente de cada pessoa; os excedentes são guardados em uma opção.
+     */
+    private static function normalize_contestation_votes() {
+        global $wpdb;
+        $table = $wpdb->prefix . 'ql_contestation_votes';
+        
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
+            return;
+        }
+        
+        $duplicates = $wpdb->get_results(
+            "SELECT DISTINCT old.* FROM {$table} old
+             JOIN {$table} recent ON recent.contestation_id = old.contestation_id
+                AND recent.voter_id = old.voter_id
+                AND COALESCE(recent.instance_context, 0) = COALESCE(old.instance_context, 0)
+                AND recent.id > old.id",
+            ARRAY_A
+        );
+        
+        if ($duplicates) {
+            $archived = get_option('ql_votos_duplicados_arquivados', []);
+            $archive = array_merge($archived, $duplicates);
+            update_option('ql_votos_duplicados_arquivados', $archive, false);
+            if (count(get_option('ql_votos_duplicados_arquivados', [])) !== count($archive)) {
+                throw new Exception('Não foi possível arquivar os votos duplicados');
+            }
+            
+            $ids = implode(',', array_map('intval', array_column($duplicates, 'id')));
+            $wpdb->query("DELETE FROM {$table} WHERE id IN ({$ids})");
+            error_log('QL: ' . count($duplicates) . ' voto(s) duplicado(s) arquivado(s) em ql_votos_duplicados_arquivados');
+        }
+        
+        $wpdb->query("UPDATE {$table} SET instance_context = 0 WHERE instance_context IS NULL");
+    }
+    
+    /**
+     * Inserir os templates padrão que ainda não existirem
+     */
+    private static function insert_default_templates() {
         global $wpdb;
         
         // Templates padrão por tipo de trilha
@@ -381,50 +419,14 @@ class QL_Database {
         ];
         
         foreach ($templates as $template) {
-            $wpdb->insert(
-                $wpdb->prefix . 'ql_project_templates',
-                $template
-            );
-        }
-        
-        // Configurações padrão (migrando para novo sistema de configurações)
-        $default_settings = [
-            'task_number_prefix' => QL_Config::get_task_number_prefix(),
-            'default_board_type' => QL_Config::get_default_board_type(),
-            'enable_time_tracking' => true,
-            'enable_financial_integration' => QL_Config::is_gc_integration_enabled(),
-            'auto_create_gc_expenses' => QL_Config::should_auto_create_gc_expenses(),
-            'default_task_status' => QL_Config::get_default_task_status(),
-            'enable_notifications' => QL_Config::get_notification_settings()['enabled'],
-            'notification_email' => QL_Config::get_notification_settings()['email'],
-            'max_file_upload_size' => QL_Config::get_upload_settings()['max_size'],
-            'allowed_file_types' => QL_Config::get_upload_settings()['allowed_types'],
-            'enable_public_boards' => QL_Config::are_public_boards_enabled(),
-            'default_project_visibility' => QL_Config::get_default_project_visibility()
-        ];
-        
-        foreach ($default_settings as $key => $value) {
-            $wpdb->insert(
-                $wpdb->prefix . 'ql_settings',
-                [
-                    'setting_key' => $key,
-                    'setting_value' => is_array($value) ? json_encode($value) : $value,
-                    'setting_type' => is_bool($value) ? 'boolean' : (is_numeric($value) ? 'number' : 'string')
-                ]
-            );
-        }
-        
-        error_log('Quilombo Laboratório: Dados padrão inseridos');
-    }
-    
-    /**
-     * Verificar se precisa atualizar banco
-     */
-    public function maybe_upgrade_database() {
-        $current_version = get_option('ql_database_version');
-        
-        if ($current_version !== QL_PLUGIN_VERSION) {
-            self::create_tables();
+            $exists = $wpdb->get_var($wpdb->prepare(
+                "SELECT COUNT(*) FROM {$wpdb->prefix}ql_project_templates WHERE template_type = %s",
+                $template['template_type']
+            ));
+            
+            if (!$exists) {
+                $wpdb->insert($wpdb->prefix . 'ql_project_templates', $template);
+            }
         }
     }
     
@@ -441,48 +443,6 @@ class QL_Database {
             AND created_at < %s
         ", date('Y-m-d H:i:s', strtotime('-1 year'))));
         
-        // Remover sessões de time tracking muito antigas sem fim
-        $wpdb->query($wpdb->prepare("
-            UPDATE {$wpdb->prefix}ql_time_tracking 
-            SET is_active = FALSE, end_time = start_time 
-            WHERE is_active = TRUE 
-            AND start_time < %s
-        ", date('Y-m-d H:i:s', strtotime('-24 hours'))));
-        
         error_log('Quilombo Laboratório: Limpeza de dados executada');
-    }
-    
-    /**
-     * Obter configuração
-     */
-    public static function get_setting($key, $default = null) {
-        global $wpdb;
-        
-        $result = $wpdb->get_var($wpdb->prepare(
-            "SELECT setting_value FROM {$wpdb->prefix}ql_settings WHERE setting_key = %s",
-            $key
-        ));
-        
-        return $result !== null ? $result : $default;
-    }
-    
-    /**
-     * Salvar configuração
-     */
-    public static function update_setting($key, $value, $type = 'string') {
-        global $wpdb;
-        
-        $value_to_store = is_array($value) || is_object($value) ? json_encode($value) : $value;
-        
-        $result = $wpdb->replace(
-            $wpdb->prefix . 'ql_settings',
-            [
-                'setting_key' => $key,
-                'setting_value' => $value_to_store,
-                'setting_type' => $type
-            ]
-        );
-        
-        return $result !== false;
     }
 }

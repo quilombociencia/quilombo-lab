@@ -74,24 +74,17 @@ class QL_Task {
             'creator_id' => get_current_user_id()
         ];
         
-        // Adicionar campos opcionais se existirem na tabela
-        if (!empty($data['board_id'])) {
-            $task_data['board_id'] = intval($data['board_id']);
+        foreach (['board_id', 'project_id', 'position'] as $field) {
+            if (isset($data[$field])) {
+                $task_data[$field] = intval($data[$field]);
+            }
         }
-        if (!empty($data['project_id'])) {
-            $task_data['project_id'] = intval($data['project_id']);
-        }
-        if (!empty($data['assignee_id'])) {
-            $task_data['assigned_user_id'] = intval($data['assignee_id']);
-        }
-        if (!empty($data['status'])) {
-            $task_data['status'] = sanitize_text_field($data['status']);
-        }
-        if (!empty($data['priority'])) {
-            $task_data['priority'] = sanitize_text_field($data['priority']);
-        }
-        if (isset($data['position'])) {
-            $task_data['position'] = intval($data['position']);
+        
+        // Campos vazios ficam com o padrão definido na tabela
+        foreach ($this->prepare_fields($data) as $field => $value) {
+            if ($value !== null && $value !== '') {
+                $task_data[$field] = $value;
+            }
         }
         
         $result = $wpdb->insert($this->table_name, $task_data);
@@ -106,6 +99,58 @@ class QL_Task {
         do_action('ql_task_created', $task_id, $task_data);
         
         return $task_id;
+    }
+    
+    /**
+     * Validar os campos editáveis e traduzir os nomes usados nos formulários para as colunas da tabela.
+     * Só devolve os campos presentes em $data; null limpa o campo.
+     */
+    private function prepare_fields($data) {
+        $aliases = [
+            'assignee_id' => 'assigned_user_id',
+            'time_estimated' => 'estimated_hours',
+            'score' => 'story_points'
+        ];
+        foreach ($aliases as $alias => $column) {
+            if (array_key_exists($alias, $data) && !array_key_exists($column, $data)) {
+                $data[$column] = $data[$alias];
+            }
+        }
+        
+        $sanitizers = [
+            'title' => 'sanitize_text_field',
+            'description' => 'wp_kses_post',
+            'status' => 'sanitize_key',
+            'priority' => 'sanitize_key',
+            'assigned_user_id' => 'absint',
+            'owner_id' => 'absint',
+            'start_date' => 'sanitize_text_field',
+            'due_date' => 'sanitize_text_field',
+            'estimated_hours' => 'floatval',
+            'actual_hours' => 'floatval',
+            'story_points' => 'intval',
+            'estimated_cost' => 'floatval',
+            'actual_cost' => 'floatval',
+            'color' => 'sanitize_hex_color',
+            'color_id' => 'sanitize_key',
+            'tags' => 'sanitize_text_field',
+            'reference' => 'sanitize_text_field'
+        ];
+        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'color'];
+        
+        $fields = [];
+        foreach ($sanitizers as $field => $sanitizer) {
+            if (!array_key_exists($field, $data)) {
+                continue;
+            }
+            if (in_array($field, $nullable, true) && empty($data[$field])) {
+                $fields[$field] = null;
+            } elseif ($data[$field] !== null) {
+                $fields[$field] = $sanitizer($data[$field]);
+            }
+        }
+        
+        return $fields;
     }
     
     /**
@@ -158,6 +203,9 @@ class QL_Task {
         if (!$task) {
             return null;
         }
+        
+        // Nome usado pelos formulários de tarefa
+        $task['assignee_id'] = $task['assigned_user_id'];
         
         // Funcionalidade de subtarefas temporariamente desabilitada
         $task['subtasks'] = [];
@@ -250,39 +298,8 @@ class QL_Task {
             return new WP_Error('insufficient_permissions', 'Sem permissão para editar esta tarefa');
         }
         
-        // Preparar dados para atualização
-        $update_data = [];
-        $old_values = [];
-        
-        $allowed_fields = [
-            'title', 'description', 'status', 'priority', // 'task_type', // Removido temporariamente
-            'assigned_user_id', 'owner_id', 'start_date', 'due_date',
-            'estimated_hours', 'actual_hours', 'story_points',
-            'estimated_cost', 'actual_cost', 'color', 'tags'
-        ];
-        
-        foreach ($allowed_fields as $field) {
-            if (isset($data[$field])) {
-                $old_values[$field] = $existing_task[$field] ?? null;
-                
-                switch ($field) {
-                    case 'title':
-                        $update_data[$field] = sanitize_text_field($data[$field]);
-                        break;
-                    case 'description':
-                        $update_data[$field] = wp_kses_post($data[$field]);
-                        break;
-                    case 'color':
-                        $update_data[$field] = sanitize_hex_color($data[$field]);
-                        break;
-                    case 'tags':
-                        $update_data[$field] = sanitize_text_field($data[$field]);
-                        break;
-                    default:
-                        $update_data[$field] = $data[$field];
-                }
-            }
-        }
+        $update_data = $this->prepare_fields($data);
+        $old_values = array_intersect_key($existing_task, $update_data);
         
         if (empty($update_data)) {
             return new WP_Error('no_data', 'Nenhum dado para atualizar');
