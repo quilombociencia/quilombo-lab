@@ -1456,6 +1456,10 @@ class QL_Moodle_Integration {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         try {
             $groups = $this->get_all_groups();
             wp_send_json_success(['groups' => $groups]);
@@ -1470,6 +1474,10 @@ class QL_Moodle_Integration {
     public function ajax_get_all_groupings() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         try {

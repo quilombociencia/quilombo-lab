@@ -554,6 +554,10 @@ class QL_Unified_Permissions {
      */
     public function ajax_check_user_permission() {
         $user_id = intval($_POST['user_id'] ?? get_current_user_id());
+        if ($user_id !== get_current_user_id() && !current_user_can('manage_options')) {
+            wp_send_json_error('Permissão insuficiente', 403);
+        }
+        
         $permission = sanitize_text_field($_POST['permission'] ?? '');
         $context = sanitize_text_field($_POST['context'] ?? 'global');
         $project_id = intval($_POST['project_id'] ?? 0) ?: null;

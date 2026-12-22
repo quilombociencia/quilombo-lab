@@ -704,6 +704,57 @@ class QL_Project {
     }
     
     /**
+     * Descobrir a qual projeto pertence um quadro, coluna ou tarefa
+     */
+    public static function resolve_project_id($type, $id) {
+        global $wpdb;
+        
+        $boards = $wpdb->prefix . 'ql_boards';
+        $columns = $wpdb->prefix . 'ql_columns';
+        $tasks = $wpdb->prefix . 'ql_tasks';
+        
+        $queries = [
+            'board' => "SELECT b.project_id FROM $boards b WHERE b.id = %d",
+            'column' => "SELECT b.project_id FROM $columns c JOIN $boards b ON b.id = c.board_id WHERE c.id = %d",
+            'task' => "SELECT b.project_id FROM $tasks t JOIN $columns c ON c.id = t.column_id JOIN $boards b ON b.id = c.board_id WHERE t.id = %d"
+        ];
+        
+        if ($type === 'project') {
+            return intval($id);
+        }
+        
+        return isset($queries[$type]) ? intval($wpdb->get_var($wpdb->prepare($queries[$type], $id))) : 0;
+    }
+    
+    /**
+     * Usuário atual participa do projeto (dono, membro ou gestor geral)?
+     */
+    public static function current_user_is_member($project_id) {
+        if (!$project_id || !is_user_logged_in()) {
+            return false;
+        }
+        
+        return current_user_can('ql_manage_all_projects')
+            || self::get_instance()->user_has_access($project_id, get_current_user_id());
+    }
+    
+    /**
+     * Usuário atual pode ver o projeto? Projetos públicos são visíveis a qualquer usuário logado.
+     */
+    public static function current_user_can_view($project_id) {
+        if (!$project_id || !current_user_can('read')) {
+            return false;
+        }
+        
+        if (current_user_can('view_all_projects') || self::current_user_is_member($project_id)) {
+            return true;
+        }
+        
+        $project = self::get_instance()->get_by_id($project_id);
+        return $project && $project['visibility'] === 'public';
+    }
+    
+    /**
      * Obter membros do projeto
      */
     public function get_project_members($project_id) {

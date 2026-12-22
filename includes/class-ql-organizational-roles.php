@@ -529,7 +529,7 @@ class QL_Organizational_Roles {
      * Página administrativa
      */
     public function admin_page() {
-        if (isset($_POST['assign_role']) && wp_verify_nonce($_POST['_wpnonce'], 'ql_assign_role')) {
+        if (isset($_POST['assign_role']) && current_user_can('manage_options') && wp_verify_nonce($_POST['_wpnonce'], 'ql_assign_role')) {
             $user_id = intval($_POST['user_id']);
             $role_key = sanitize_text_field($_POST['role_key']);
             $context_type = sanitize_text_field($_POST['context_type']);
@@ -555,6 +555,10 @@ class QL_Organizational_Roles {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $user_id = intval($_POST['user_id']);
         $role_key = sanitize_text_field($_POST['role_key']);
         $context_type = sanitize_text_field($_POST['context_type']);
@@ -577,6 +581,10 @@ class QL_Organizational_Roles {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $user_id = intval($_POST['user_id']);
         $role_key = sanitize_text_field($_POST['role_key']);
         $context_type = sanitize_text_field($_POST['context_type']);
@@ -597,6 +605,10 @@ class QL_Organizational_Roles {
     public function ajax_get_user_roles() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (intval($_POST['user_id'] ?? 0) !== get_current_user_id() && !current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $user_id = intval($_POST['user_id']);

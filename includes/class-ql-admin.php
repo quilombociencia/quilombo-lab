@@ -1526,6 +1526,10 @@ class QL_Admin {
             exit;
         }
         
+        if (!QL_Project::current_user_can_view($project->id)) {
+            wp_die(__('Sem acesso a este projeto.', 'quilombo-lab'), '', ['response' => 403]);
+        }
+        
         // Buscar quadros do projeto
         $quadros = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}ql_boards WHERE project_id = %d ORDER BY created_at ASC",
@@ -1805,6 +1809,10 @@ class QL_Admin {
         if (!$board) {
             wp_redirect(admin_url('admin.php?page=quilombo-lab-projetos'));
             exit;
+        }
+        
+        if (!QL_Project::current_user_can_view($board->project_id)) {
+            wp_die(__('Sem acesso a este projeto.', 'quilombo-lab'), '', ['response' => 403]);
         }
         
         // Buscar colunas do board
@@ -4789,6 +4797,10 @@ class QL_Admin {
      * Mostrar formulário de edição de projeto
      */
     private function show_edit_project_form($project_id) {
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Permissão insuficiente.', 'quilombo-lab'), '', ['response' => 403]);
+        }
+        
         global $wpdb;
         
         $project = $wpdb->get_row($wpdb->prepare(

@@ -168,7 +168,7 @@ class QL_API {
         register_rest_route($this->namespace, '/tasks/(?P<id>\d+)/move', [
             'methods' => WP_REST_Server::EDITABLE,
             'callback' => [$this, 'move_task'],
-            'permission_callback' => [$this, 'check_task_edit_permission'],
+            'permission_callback' => [$this, 'check_task_move_permission'],
             'args' => [
                 'column_id' => [
                     'required' => true,
@@ -261,8 +261,13 @@ class QL_API {
             return new WP_Error('class_not_found', 'Classe QL_Project não encontrada', ['status' => 500]);
         }
         
+        $params = $request->get_params();
+        if (!current_user_can('manage_options')) {
+            unset($params['owner_id']);
+        }
+        
         $project_model = QL_Project::get_instance();
-        $result = $project_model->create($request->get_params());
+        $result = $project_model->create($params);
         
         if (is_wp_error($result)) {
             return $result;
@@ -501,6 +506,7 @@ class QL_API {
         
         $params = $request->get_params();
         $params['board_id'] = $request['board_id'];
+        $params['project_id'] = QL_Project::resolve_project_id('board', $request['board_id']);
         
         $task_model = QL_Task::get_instance();
         $result = $task_model->create($params);
@@ -579,14 +585,18 @@ class QL_API {
         if ($type === 'all' || $type === 'projects') {
             if (class_exists('QL_Project')) {
                 $project_model = QL_Project::get_instance();
-                $results['projects'] = $project_model->search($search_term);
+                $results['projects'] = array_values(array_filter($project_model->search($search_term), function($project) {
+                    return QL_Project::current_user_can_view($project['id']);
+                }));
             }
         }
         
         if ($type === 'all' || $type === 'boards') {
             if (class_exists('QL_Board')) {
                 $board_model = QL_Board::get_instance();
-                $results['boards'] = $board_model->search($search_term);
+                $results['boards'] = array_values(array_filter($board_model->search($search_term), function($board) {
+                    return QL_Project::current_user_can_view($board['project_id']);
+                }));
             }
         }
         
@@ -710,85 +720,104 @@ class QL_API {
         return current_user_can('ql_create_projects') || current_user_can('edit_posts');
     }
     
+    /**
+     * ID vindo da URL. Corpo e query têm prioridade sobre a URL no WP_REST_Request,
+     * então um valor divergente permitiria checar um item e agir em outro: nesse caso, nega.
+     */
+    private function route_id($request, $key) {
+        $url_params = $request->get_url_params();
+        
+        if (!isset($url_params[$key]) || (string) $request[$key] !== (string) $url_params[$key]) {
+            return 0;
+        }
+        
+        return intval($url_params[$key]);
+    }
+    
+    private function route_project_id($request) {
+        $url_params = $request->get_url_params();
+        return $this->route_id($request, isset($url_params['project_id']) ? 'project_id' : 'id');
+    }
+    
+    private function board_project_id($request) {
+        $url_params = $request->get_url_params();
+        $board_id = $this->route_id($request, isset($url_params['board_id']) ? 'board_id' : 'id');
+        return QL_Project::resolve_project_id('board', $board_id);
+    }
+    
     public function check_project_access($request) {
-        if (!current_user_can('read')) {
-            return false;
-        }
-        
-        $project_id = $request['project_id'] ?? $request['id'];
-        
-        if (current_user_can('ql_manage_all_projects')) {
-            return true;
-        }
-        
-        // Verificar se usuário tem acesso ao projeto específico
-        if (class_exists('QL_Project')) {
-            $project_model = QL_Project::get_instance();
-            return $project_model->user_has_access($project_id, get_current_user_id());
-        }
-        
-        return false;
+        return current_user_can('read') && QL_Project::current_user_is_member($this->route_project_id($request));
     }
     
     public function check_project_edit_permission($request) {
-        if (!current_user_can('edit_posts')) {
-            return false;
-        }
-        
-        return $this->check_project_access($request);
+        return current_user_can('edit_posts') && $this->check_project_access($request);
     }
     
     public function check_project_delete_permission($request) {
-        if (!current_user_can('delete_posts')) {
-            return false;
-        }
-        
-        return $this->check_project_access($request);
+        return current_user_can('delete_posts') && $this->check_project_access($request);
     }
     
     public function check_project_admin_permission($request) {
-        if (!current_user_can('manage_options')) {
-            return false;
-        }
-        
-        return $this->check_project_access($request);
+        return current_user_can('manage_options') && $this->check_project_access($request);
     }
     
     public function check_board_access($request) {
-        // Implementar verificação de acesso baseada no projeto do board
-        return $this->check_permission($request);
+        return QL_Project::current_user_can_view($this->board_project_id($request));
     }
     
     public function check_board_edit_permission($request) {
-        return $this->check_board_access($request) && current_user_can('edit_posts');
+        return current_user_can('edit_posts') && QL_Project::current_user_is_member($this->board_project_id($request));
     }
     
     public function check_board_delete_permission($request) {
-        return $this->check_board_access($request) && current_user_can('delete_posts');
+        return current_user_can('delete_posts') && QL_Project::current_user_is_member($this->board_project_id($request));
+    }
+    
+    private function is_column_member($request) {
+        return QL_Project::current_user_is_member(
+            QL_Project::resolve_project_id('column', $this->route_id($request, 'id'))
+        );
     }
     
     public function check_column_edit_permission($request) {
-        return $this->check_board_access($request) && current_user_can('edit_posts');
+        return current_user_can('edit_posts') && $this->is_column_member($request);
     }
     
     public function check_column_delete_permission($request) {
-        return $this->check_board_access($request) && current_user_can('delete_posts');
+        return current_user_can('delete_posts') && $this->is_column_member($request);
+    }
+    
+    private function task_project_id($request) {
+        return QL_Project::resolve_project_id('task', $this->route_id($request, 'id'));
     }
     
     public function check_task_access($request) {
-        return $this->check_permission($request);
+        return QL_Project::current_user_can_view($this->task_project_id($request));
     }
     
     public function check_task_create_permission($request) {
-        return current_user_can('ql_create_tasks') || current_user_can('edit_posts');
+        if (!current_user_can('ql_create_tasks') && !current_user_can('edit_posts')) {
+            return false;
+        }
+        
+        $project_id = $this->board_project_id($request);
+        
+        // A coluna de destino precisa ser do mesmo projeto
+        return QL_Project::current_user_is_member($project_id)
+            && QL_Project::resolve_project_id('column', intval($request['column_id'])) === $project_id;
     }
     
     public function check_task_edit_permission($request) {
-        return $this->check_task_access($request) && current_user_can('edit_posts');
+        return current_user_can('edit_posts') && QL_Project::current_user_is_member($this->task_project_id($request));
+    }
+    
+    public function check_task_move_permission($request) {
+        return $this->check_task_edit_permission($request)
+            && QL_Project::current_user_is_member(QL_Project::resolve_project_id('column', intval($request['column_id'])));
     }
     
     public function check_task_delete_permission($request) {
-        return $this->check_task_access($request) && current_user_can('delete_posts');
+        return current_user_can('delete_posts') && QL_Project::current_user_is_member($this->task_project_id($request));
     }
     
     /**

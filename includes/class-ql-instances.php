@@ -929,6 +929,10 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $course_id = !empty($_POST['course_id']) ? intval($_POST['course_id']) : null;
         
         $result = $this->import_from_moodle_groups($course_id);
@@ -955,6 +959,10 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $result = $this->import_from_moodle_groups();
         
         if (is_wp_error($result)) {
@@ -973,6 +981,10 @@ class QL_Instances {
     public function ajax_add_member() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $instance_id = intval($_POST['instance_id']);
@@ -994,6 +1006,10 @@ class QL_Instances {
     public function ajax_remove_member() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $instance_id = intval($_POST['instance_id']);
@@ -1028,6 +1044,10 @@ class QL_Instances {
     public function ajax_update_nucleus_address() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_resources')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $nucleus_id = intval($_POST['nucleus_id']);

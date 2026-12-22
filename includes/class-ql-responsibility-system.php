@@ -775,6 +775,10 @@ class QL_Responsibility_System {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_consultations')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $title = sanitize_text_field($_POST['title']);
         $description = sanitize_textarea_field($_POST['description']);
         $action_proposed = sanitize_textarea_field($_POST['action_proposed']);

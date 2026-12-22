@@ -15,7 +15,7 @@ $instance_types = QL_Instances::get_instance_types();
 $hierarchy = $instances_system->get_instances_hierarchy();
 
 // Processar formulário de criação de comunidade
-if (isset($_POST['create_community']) && wp_verify_nonce($_POST['_wpnonce'], 'ql_create_community')) {
+if (isset($_POST['create_community']) && current_user_can('ql_manage_resources') && wp_verify_nonce($_POST['_wpnonce'], 'ql_create_community')) {
     $source_nucleo_id = intval($_POST['source_nucleo_id']);
     $community_name = sanitize_text_field($_POST['community_name']);
     $territory_scope = sanitize_textarea_field($_POST['territory_scope']);

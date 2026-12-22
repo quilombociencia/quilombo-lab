@@ -72,21 +72,25 @@ class QL_Ajax {
         }
         
         if (!$nonce_verified) {
-            // Log para debug mas não quebrar em desenvolvimento
-            error_log("QL Debug: Nonce verification failed. Nonce: {$nonce}, Action: {$action}");
-            
-            // Em produção, bloquear. Em desenvolvimento, permitir se usuário é admin
-            if (defined('WP_ENV') && WP_ENV === 'production') {
-                wp_die('Verificação de segurança falhou. Nonce: ' . $nonce);
-            } elseif (!current_user_can('administrator')) {
-                wp_die('Verificação de segurança falhou. Nonce: ' . $nonce);
-            }
-            // Se chegou aqui, é desenvolvimento e usuário é admin - permitir com warning
-            error_log("QL Warning: Allowing request in development mode for admin user");
+            wp_die('Verificação de segurança falhou.', '', ['response' => 403]);
         }
         
         if (!current_user_can($capability)) {
             wp_die('Permissão insuficiente');
+        }
+    }
+    
+    /**
+     * Exigir acesso ao projeto dono do item. Lança exceção se negado.
+     */
+    private function require_access($type, $id, $edit = false) {
+        $project_id = QL_Project::resolve_project_id($type, $id);
+        $allowed = $edit
+            ? QL_Project::current_user_is_member($project_id)
+            : QL_Project::current_user_can_view($project_id);
+        
+        if (!$allowed) {
+            throw new Exception('Sem acesso a este projeto');
         }
     }
     
@@ -123,6 +127,8 @@ class QL_Ajax {
             if (!$column_data) {
                 throw new Exception('Coluna não encontrada');
             }
+            
+            $this->require_access('column', $column_id, true);
             
             $task_data = [
                 'title' => sanitize_text_field($_POST['title']),
@@ -173,6 +179,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id, true);
             
             if (!$task_id) {
                 throw new Exception('ID da tarefa é obrigatório');
@@ -263,6 +270,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id, true);
             
             if (!$task_id) {
                 throw new Exception('ID da tarefa é obrigatório');
@@ -294,12 +302,15 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id, true);
             $new_column_id = intval($_POST['new_column_id']);
             $new_position = isset($_POST['new_position']) ? intval($_POST['new_position']) : null;
             
             if (!$task_id || !$new_column_id) {
                 throw new Exception('ID da tarefa e nova coluna são obrigatórios');
             }
+            
+            $this->require_access('column', $new_column_id, true);
             
             if (!class_exists('QL_Task')) {
                 throw new Exception('Classe QL_Task não encontrada');
@@ -331,6 +342,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id);
             
             if (!$task_id) {
                 throw new Exception('ID da tarefa é obrigatório');
@@ -364,6 +376,7 @@ class QL_Ajax {
         
         try {
             $board_id = intval($_POST['board_id']);
+            $this->require_access('board', $board_id);
             
             if (!$board_id) {
                 throw new Exception('ID do quadro é obrigatório');
@@ -433,7 +446,7 @@ class QL_Ajax {
      * Buscar usuários
      */
     public function search_users() {
-        $this->verify_request('admin', 'read');
+        $this->verify_request('admin', 'edit_posts');
         
         try {
             $search_term = sanitize_text_field($_POST['search'] ?? '');
@@ -599,6 +612,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id, true);
             $new_status = sanitize_text_field($_POST['status']);
             $column_id = !empty($_POST['column_id']) ? intval($_POST['column_id']) : null;
             
@@ -617,6 +631,7 @@ class QL_Ajax {
             
             // Se for uma mudança de coluna via drag & drop
             if ($column_id) {
+                $this->require_access('column', $column_id, true);
                 $result = $task_model->move_to_column($task_id, $column_id);
                 if (is_wp_error($result)) {
                     throw new Exception($result->get_error_message());
@@ -650,6 +665,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id);
             if (!$task_id) {
                 throw new Exception('ID da tarefa é obrigatório');
             }
@@ -693,6 +709,8 @@ class QL_Ajax {
             if (empty($subtask_data['parent_task_id'])) {
                 throw new Exception('ID da tarefa pai é obrigatório');
             }
+            
+            $this->require_access('task', intval($subtask_data['parent_task_id']), true);
             
             if (!class_exists('QL_Task')) {
                 throw new Exception('Classe QL_Task não encontrada');
@@ -739,6 +757,7 @@ class QL_Ajax {
         
         try {
             $subtask_id = intval($_POST['subtask_id']);
+            $this->require_access('task', $subtask_id, true);
             $completed = (bool) $_POST['completed'];
             
             if (!$subtask_id) {
@@ -788,6 +807,7 @@ class QL_Ajax {
         
         try {
             $subtask_id = intval($_POST['subtask_id']);
+            $this->require_access('task', $subtask_id, true);
             
             if (!$subtask_id) {
                 throw new Exception('ID da subtarefa é obrigatório');
@@ -837,6 +857,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id);
             $content = sanitize_textarea_field($_POST['content']);
             $is_private = (bool) ($_POST['is_private'] ?? false);
             
@@ -888,6 +909,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id, true);
             
             if (!$task_id) {
                 throw new Exception('ID da tarefa é obrigatório');
@@ -990,6 +1012,8 @@ class QL_Ajax {
                 throw new Exception('Anexo não encontrado');
             }
             
+            $this->require_access('task', $attachment['task_id'], true);
+            
             // Verificar permissões
             if (!current_user_can('delete_posts') && $attachment['user_id'] != get_current_user_id()) {
                 throw new Exception('Sem permissão para excluir este anexo');
@@ -1032,7 +1056,7 @@ class QL_Ajax {
      * Obter lista de usuários para seleção
      */
     public function get_users() {
-        $this->verify_request('get_users', 'read');
+        $this->verify_request('get_users', 'edit_posts');
         
         try {
             $search = sanitize_text_field($_POST['search'] ?? '');
@@ -1074,6 +1098,7 @@ class QL_Ajax {
         
         try {
             $task_id = intval($_POST['task_id']);
+            $this->require_access('task', $task_id);
             $limit = intval($_POST['limit'] ?? 20);
             
             if (!$task_id) {

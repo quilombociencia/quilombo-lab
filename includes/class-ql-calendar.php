@@ -342,6 +342,21 @@ class QL_Calendar {
     }
     
     /**
+     * Usuário atual pode alterar o evento? (quem criou ou quem edita conteúdo alheio)
+     */
+    private function current_user_can_change_event($event_id) {
+        global $wpdb;
+        
+        $created_by = $wpdb->get_var($wpdb->prepare(
+            "SELECT created_by FROM {$wpdb->prefix}ql_calendar_events WHERE id = %d",
+            $event_id
+        ));
+        
+        return $created_by !== null
+            && (intval($created_by) === get_current_user_id() || current_user_can('edit_others_posts'));
+    }
+    
+    /**
      * AJAX: Criar evento personalizado
      */
     public function ajax_create_calendar_event() {
@@ -363,6 +378,10 @@ class QL_Calendar {
             'color' => $_POST['color'] ?? '#007bff',
             'project_id' => $_POST['project_id'] ?? null
         ];
+        
+        if (!empty($event_data['project_id']) && !QL_Project::current_user_is_member(intval($event_data['project_id']))) {
+            wp_send_json_error('Sem acesso a este projeto', 403);
+        }
         
         if (empty($event_data['title']) || empty($event_data['event_date'])) {
             wp_send_json_error('Título e data são obrigatórios');
@@ -395,6 +414,10 @@ class QL_Calendar {
             wp_send_json_error('ID do evento é obrigatório');
         }
         
+        if (!$this->current_user_can_change_event($event_id)) {
+            wp_send_json_error('Sem permissão para alterar este evento', 403);
+        }
+        
         $event_data = [
             'title' => $_POST['title'] ?? '',
             'description' => $_POST['description'] ?? '',
@@ -407,6 +430,10 @@ class QL_Calendar {
             'color' => $_POST['color'] ?? '#007bff',
             'project_id' => $_POST['project_id'] ?? null
         ];
+        
+        if (!empty($event_data['project_id']) && !QL_Project::current_user_is_member(intval($event_data['project_id']))) {
+            wp_send_json_error('Sem acesso a este projeto', 403);
+        }
         
         $result = $this->update_custom_event($event_id, $event_data);
         
@@ -430,6 +457,10 @@ class QL_Calendar {
         $event_id = intval($_POST['event_id'] ?? 0);
         if (!$event_id) {
             wp_send_json_error('ID do evento é obrigatório');
+        }
+        
+        if (!$this->current_user_can_change_event($event_id)) {
+            wp_send_json_error('Sem permissão para alterar este evento', 403);
         }
         
         $result = $this->delete_custom_event($event_id);

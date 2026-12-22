@@ -1025,7 +1025,12 @@ class QL_Territories {
             wp_send_json_error(__('Sem permissão', 'quilombo-lab'));
         }
         
-        update_post_meta($territory_id, '_territory_bounds', $bounds);
+        $decoded = is_string($bounds) ? json_decode(wp_unslash($bounds), true) : null;
+        if (!is_array($decoded)) {
+            wp_send_json_error(__('Limites inválidos', 'quilombo-lab'));
+        }
+        
+        update_post_meta($territory_id, '_territory_bounds', wp_slash(wp_json_encode($decoded)));
         
         wp_send_json_success(__('Limites salvos!', 'quilombo-lab'));
     }
@@ -1182,7 +1187,7 @@ class QL_Territories {
                     'compare' => '!='
                 ]
             ],
-            'fields' => ['ID', 'display_name', 'user_email']
+            'fields' => ['ID', 'display_name']
         ]);
 
         $users_data = [];
@@ -1204,34 +1209,34 @@ class QL_Territories {
                 continue;
             }
 
-            // Obter dados adicionais
-            $user_address = get_user_meta($user->ID, 'user_address', true);
-            $user_territory_id = get_user_meta($user->ID, 'user_territory_id', true);
-            $territory_name = $user_territory_id ? get_the_title($user_territory_id) : '';
-
-            // Obter avatar
-            $avatar_url = get_avatar_url($user->ID, ['size' => 32]);
-
-            // Dados básicos para todos
+            $is_current_user = intval($user->ID) === $current_user_id;
+            $see_exact = $is_current_user || current_user_can('manage_options');
+            
+            // Posição exata só para a própria pessoa e administradores.
+            // Demais: ~1 km para usuários logados, ~11 km para visitantes.
+            $precision = $is_logged_in ? 2 : 1;
+            
+            $territory_id = intval(get_user_meta($user->ID, 'user_territory_id', true));
+            
             $user_data = [
-                'id' => $user->ID,
-                'lat' => $lat,
-                'lng' => $lng,
-                'is_current_user' => ($user->ID === $current_user_id),
-                'territory_id' => $user_territory_id ? intval($user_territory_id) : null
+                'lat' => $see_exact ? $lat : round($lat, $precision),
+                'lng' => $see_exact ? $lng : round($lng, $precision),
+                'is_current_user' => $is_current_user,
+                'territory_id' => $territory_id ?: null,
+                'territory' => $territory_id ? get_the_title($territory_id) : ''
             ];
-
-            // Dados adicionais apenas para usuários logados
+            
             if ($is_logged_in) {
+                $user_data['id'] = intval($user->ID);
                 $user_data['name'] = $user->display_name;
-                $user_data['address'] = $user_address;
-                $user_data['territory'] = $territory_name;
-                $user_data['avatar'] = $avatar_url;
+                $user_data['avatar'] = get_avatar_url($user->ID, ['size' => 32]);
                 $user_data['profile_url'] = get_author_posts_url($user->ID);
             } else {
-                // Para não logados, mostrar apenas iniciais
-                $user_data['name'] = $this->get_user_initials($user->display_name);
-                $user_data['territory'] = $territory_name;
+                $user_data['name'] = __('Integrante', 'quilombo-lab');
+            }
+            
+            if ($see_exact) {
+                $user_data['address'] = get_user_meta($user->ID, 'user_address', true);
             }
 
             $users_data[] = $user_data;
@@ -1245,25 +1250,6 @@ class QL_Territories {
         ];
 
         wp_send_json_success($response);
-    }
-
-    /**
-     * Obter iniciais do nome do usuário
-     *
-     * @param string $name Nome completo
-     * @return string Iniciais (até 2 letras)
-     */
-    private function get_user_initials($name) {
-        $parts = explode(' ', trim($name));
-        $initials = '';
-
-        if (count($parts) >= 2) {
-            $initials = mb_strtoupper(mb_substr($parts[0], 0, 1) . mb_substr(end($parts), 0, 1));
-        } else {
-            $initials = mb_strtoupper(mb_substr($name, 0, 2));
-        }
-
-        return $initials;
     }
 
     /**
