@@ -1,0 +1,5 @@
+# Pacotes de instalação não entram no repositório
+*.zip
+*.zip-old*
+*.backup
+*.log
