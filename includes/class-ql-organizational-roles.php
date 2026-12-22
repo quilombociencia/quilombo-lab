@@ -165,6 +165,7 @@ class QL_Organizational_Roles {
      */
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_roles_table']);
         // Comentado: menu movido para QL_Admin sob menu Organização
         // add_action('admin_menu', [$this, 'add_admin_menu']);
         
@@ -188,12 +189,6 @@ class QL_Organizational_Roles {
     public function init() {
         // Registrar capabilities personalizadas
         $this->register_organizational_capabilities();
-        
-        // Criar tabela de relacionamentos se necessário
-        $this->maybe_create_roles_table();
-        
-        // Aplicar capabilities baseadas em papéis existentes
-        add_action('wp_loaded', [$this, 'sync_all_user_capabilities']);
     }
     
     /**
@@ -227,7 +222,7 @@ class QL_Organizational_Roles {
     /**
      * Criar tabela para relacionamentos de papéis organizativos
      */
-    private function maybe_create_roles_table() {
+    public function maybe_create_roles_table() {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
@@ -397,24 +392,6 @@ class QL_Organizational_Roles {
         // Garantir capabilities básicas de participante para todos os usuários cadastrados
         foreach (self::ORGANIZATIONAL_ROLES['participante']['capabilities'] as $cap) {
             $user->add_cap($cap);
-        }
-    }
-    
-    /**
-     * Sincronizar capabilities de todos os usuários
-     */
-    public function sync_all_user_capabilities() {
-        // Executar apenas uma vez por requisição
-        static $synced = false;
-        if ($synced) return;
-        $synced = true;
-        
-        // Em ambiente de desenvolvimento, sincronizar sempre
-        if (defined('WP_DEBUG') && WP_DEBUG) {
-            $users = get_users(['fields' => 'ID']);
-            foreach ($users as $user_id) {
-                $this->sync_user_capabilities($user_id);
-            }
         }
     }
     

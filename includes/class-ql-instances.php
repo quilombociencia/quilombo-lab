@@ -115,6 +115,7 @@ class QL_Instances {
      */
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_instances_tables']);
         // Comentado: menu movido para QL_Admin sob menu Organização
         // add_action('admin_menu', [$this, 'add_admin_menu']);
         
@@ -144,9 +145,6 @@ class QL_Instances {
      * Inicialização
      */
     public function init() {
-        // Criar tabelas se necessário
-        $this->maybe_create_instances_tables();
-        
         // Registrar post types para instâncias (opcional - para páginas públicas)
         $this->register_instance_post_types();
     }
@@ -154,7 +152,7 @@ class QL_Instances {
     /**
      * Criar tabelas para instâncias
      */
-    private function maybe_create_instances_tables() {
+    public function maybe_create_instances_tables() {
         global $wpdb;
         
         // Tabela principal de instâncias
@@ -235,8 +233,6 @@ class QL_Instances {
             
             dbDelta($sql);
         }
-        
-        error_log("QL Instances: Tabelas criadas/verificadas");
     }
     
     /**

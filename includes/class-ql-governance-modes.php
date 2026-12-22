@@ -78,7 +78,7 @@ class QL_Governance_Modes {
     }
     
     private function __construct() {
-        add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_governance_table']);
         
         // AJAX handlers
         add_action('wp_ajax_ql_set_governance_mode', [$this, 'ajax_set_governance_mode']);
@@ -92,15 +92,10 @@ class QL_Governance_Modes {
         add_action('ql_assembly_ended', [$this, 'on_assembly_ended'], 10, 2);
     }
     
-    public function init() {
-        // Criar tabela para persistir estado do modo de governança
-        $this->maybe_create_governance_table();
-    }
-    
     /**
      * Criar tabela para estado de governança
      */
-    private function maybe_create_governance_table() {
+    public function maybe_create_governance_table() {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_governance_state';

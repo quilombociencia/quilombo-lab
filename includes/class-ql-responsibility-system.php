@@ -75,21 +75,17 @@ class QL_Responsibility_System {
     }
     
     private function __construct() {
-        add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'create_responsibility_tables']);
         add_action('wp_ajax_ql_assign_responsibility', [$this, 'ajax_assign_responsibility']);
         add_action('wp_ajax_ql_transfer_responsibility', [$this, 'ajax_transfer_responsibility']);
         add_action('wp_ajax_ql_create_consultation', [$this, 'ajax_create_consultation']);
         add_action('wp_ajax_ql_vote_consultation', [$this, 'ajax_vote_consultation']);
     }
     
-    public function init() {
-        $this->create_responsibility_tables();
-    }
-    
     /**
      * Criar tabelas para sistema de responsabilidades
      */
-    private function create_responsibility_tables() {
+    public function create_responsibility_tables() {
         global $wpdb;
         
         $charset_collate = $wpdb->get_charset_collate();

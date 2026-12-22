@@ -20,17 +20,13 @@ class QL_Contestations {
     }
     
     private function __construct() {
-        add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'create_tables']);
         add_action('wp_ajax_ql_create_contestation', [$this, 'ajax_create_contestation']);
         add_action('wp_ajax_ql_respond_contestation', [$this, 'ajax_respond_contestation']);
         add_action('wp_ajax_ql_vote_contestation', [$this, 'ajax_vote_contestation']);
         
         // Hook para integração com sistema GC
         add_action('ql_integrate_with_gc', [$this, 'integrate_with_gc_contestations']);
-    }
-    
-    public function init() {
-        $this->create_tables();
     }
     
     /**

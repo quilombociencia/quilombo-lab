@@ -55,6 +55,10 @@ class QL_GC_Integration {
      * Verificar compatibilidade com Gestão Coletiva (opcional)
      */
     public function verify_gc_compatibility() {
+        if (!is_admin()) {
+            return;
+        }
+        
         if (!$this->is_gc_active()) {
             // GC não está ativo - QL funciona independentemente, apenas log para debug
             error_log('QL: Gestão Coletiva não está ativa. QL funcionando independentemente.');
@@ -74,8 +78,6 @@ class QL_GC_Integration {
             }
             // Continuar funcionando mesmo sem todas as tabelas
         }
-        
-        error_log('Quilombo Laboratório: Plugin funcionando ' . ($this->verify_gc_tables() ? 'com integração GC completa' : 'de forma independente'));
     }
     
     /**

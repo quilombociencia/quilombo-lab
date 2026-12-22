@@ -292,6 +292,8 @@ class QL_Database {
              WHERE t.board_id IS NULL OR t.project_id IS NULL"
         );
         
+        $wpdb->query("UPDATE {$p}ql_projects SET status = 'active' WHERE (status IS NULL OR status = '') AND gc_projeto_id IS NOT NULL");
+        
         // O projeto coletivo já era marcado no mapeamento do Moodle
         if (!$wpdb->get_var("SELECT COUNT(*) FROM {$p}ql_projects WHERE is_coletivo = 1")) {
             $wpdb->query(

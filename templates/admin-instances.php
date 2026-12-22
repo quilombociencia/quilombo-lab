@@ -486,7 +486,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                 <h3>Visualização Organizacional</h3>
                 <p class="description">Grafo representando o modo atual de organização do coletivo.</p>
                 
-                <div id="ql-governance-graph" data-current-mode="<?php echo $current_mode; ?>">
+                <div id="ql-governance-graph-atual" data-current-mode="<?php echo $current_mode; ?>">
                     <div class="ql-graph-placeholder">
                         <p>📊 Carregando visualização do modo <?php echo ucfirst($current_mode === 'inactive' ? 'Inativo' : ($current_mode === 'assembly' ? 'Assembleia' : 'Descentralizado')); ?>...</p>
                     </div>
@@ -1091,7 +1091,8 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
     color: #333;
 }
 
-#ql-governance-graph {
+#ql-governance-graph,
+#ql-governance-graph-atual {
     width: 100%;
     height: 400px;
     border: 1px solid #ddd;
@@ -1250,7 +1251,8 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
     margin-bottom: 20px;
 }
 
-#ql-governance-graph {
+#ql-governance-graph,
+#ql-governance-graph-atual {
     width: 100%;
     height: 500px;
     border: 1px solid #ddd;
@@ -1706,7 +1708,7 @@ function resetCommunityForm() {
 
 // Função para inicializar o grafo de governança
 function initializeGovernanceGraph() {
-    const graphContainer = document.getElementById('ql-governance-graph');
+    const graphContainer = document.getElementById('ql-governance-graph-atual');
     if (!graphContainer) return;
     
     const currentMode = graphContainer.dataset.currentMode;
@@ -1717,7 +1719,7 @@ function initializeGovernanceGraph() {
 
 // Renderizar o grafo com as instâncias carregadas do banco pela página
 function fetchRealDataAndRenderGraph(mode) {
-    const graphContainer = document.getElementById('ql-governance-graph');
+    const graphContainer = document.getElementById('ql-governance-graph-atual');
     if (!graphContainer) return;
     
     const graphData = generateGraphData(mode);

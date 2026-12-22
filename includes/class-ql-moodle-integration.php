@@ -77,7 +77,9 @@ class QL_Moodle_Integration {
         }
         
         // Detectar papéis no Moodle se ainda não foi feito
-        if (empty(get_option('ql_moodle_roles_config', []))) {
+        // No máximo uma tentativa por dia, e nunca na carga de uma página pública
+        if ((is_admin() || wp_doing_cron()) && empty(get_option('ql_moodle_roles_config', [])) && !get_transient('ql_moodle_roles_checked')) {
+            set_transient('ql_moodle_roles_checked', 1, DAY_IN_SECONDS);
             $this->detect_moodle_organizational_roles();
         }
         
@@ -2899,11 +2901,6 @@ class QL_Moodle_Integration {
             $post_data[$key] = $value;
         }
         
-        // Log da requisição (sem token por segurança)
-        $log_data = $post_data;
-        $log_data['wstoken'] = '***hidden***';
-        error_log('QL Moodle API: Chamando ' . $function . ' com dados: ' . json_encode($log_data));
-        
         $response = wp_remote_post($this->api_endpoint, [
             'body' => $post_data,
             'timeout' => 30,
@@ -2920,8 +2917,6 @@ class QL_Moodle_Integration {
         
         $http_code = wp_remote_retrieve_response_code($response);
         $body = wp_remote_retrieve_body($response);
-        
-        error_log('QL Moodle API: HTTP ' . $http_code . ' - Resposta: ' . substr($body, 0, 500));
         
         if ($http_code !== 200) {
             // Tratamento específico para erro 500
@@ -2950,11 +2945,10 @@ class QL_Moodle_Integration {
         
         if (isset($data['exception'])) {
             $error_msg = 'Erro da API Moodle: ' . $data['message'];
-            error_log('QL Moodle API: ' . $error_msg);
+            error_log('QL Moodle API: ' . $function . ' - ' . $error_msg);
             throw new Exception($error_msg);
         }
         
-        error_log('QL Moodle API: Sucesso na chamada ' . $function);
         return $data;
     }
     

@@ -92,6 +92,7 @@ class QL_Unified_Permissions {
     
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'ensure_permissions_table']);
         add_action('wp_login', [$this, 'sync_user_permissions'], 10, 2);
         add_action('set_user_role', [$this, 'on_user_role_changed'], 10, 3);
         
@@ -104,9 +105,6 @@ class QL_Unified_Permissions {
     }
     
     public function init() {
-        // Criar tabela de permissões unificadas
-        $this->ensure_permissions_table();
-        
         // Registrar capabilities customizadas do WordPress
         $this->register_custom_capabilities();
     }
@@ -114,7 +112,7 @@ class QL_Unified_Permissions {
     /**
      * Criar tabela de permissões unificadas
      */
-    private function ensure_permissions_table() {
+    public function ensure_permissions_table() {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_unified_permissions';

@@ -177,9 +177,17 @@ class QL_Territories {
      * Criar território mundo e comunidade mundial padrão
      */
     private function create_default_world_territory_and_community() {
-        $this->create_world_territory();
-        $this->create_world_community();
+        if (get_option('ql_world_defaults_created')) {
+            return;
+        }
+        
+        $territory_id = $this->create_world_territory();
+        $community_id = $this->create_world_community();
         $this->create_world_territory_for_collectives(); // Manter para coletivos específicos
+        
+        if ($territory_id && !is_wp_error($territory_id) && $community_id) {
+            update_option('ql_world_defaults_created', true);
+        }
     }
     
     /**
