@@ -53,6 +53,7 @@ class QL_Database {
             settings json COMMENT 'Configurações específicas do projeto',
             moodle_course_id int(11) NULL COMMENT 'ID do curso no Moodle',
             kanboard_project_id int(11) NULL COMMENT 'ID no Kanboard original (para migração)',
+            featured_image_id int(11) NULL COMMENT 'ID da imagem destacada (wp_posts attachment)',
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
