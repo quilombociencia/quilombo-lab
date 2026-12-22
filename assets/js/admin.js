@@ -280,18 +280,6 @@
         });
     };
 
-    window.qlDeleteProject = function(projectId) {
-        QLAdmin.confirmAction('ATENÇÃO: Excluir um projeto irá remover todas as suas tarefas e quadros. Esta ação não pode ser desfeita. Continuar?', function() {
-            QLAdmin.ajaxRequest(ajaxurl, {
-                action: 'ql_delete_project',
-                project_id: projectId,
-                nonce: ql_admin.nonce
-            }, 'POST', function() {
-                location.reload();
-            });
-        });
-    };
-
     // Função para buscar usuários
     window.qlSearchUsers = function(searchTerm, callback) {
         if (searchTerm.length < 2) {
@@ -305,26 +293,6 @@
             nonce: ql_admin.nonce
         }, 'POST', function(data) {
             if (callback) callback(data.users || []);
-        });
-    };
-
-    // Função para sincronização com Moodle
-    window.qlSyncMoodle = function() {
-        QLAdmin.confirmAction('Sincronizar projetos com Moodle? Isso pode demorar alguns minutos.', function() {
-            QLAdmin.ajaxRequest(ajaxurl, {
-                action: 'ql_sync_moodle',
-                nonce: ql_admin.nonce
-            }, 'POST', function(data) {
-                if (data.synchronized_count) {
-                    QLAdmin.showNotification(
-                        data.synchronized_count + ' trilhas sincronizadas com sucesso!', 
-                        'success'
-                    );
-                    setTimeout(function() {
-                        location.reload();
-                    }, 2000);
-                }
-            });
         });
     };
 

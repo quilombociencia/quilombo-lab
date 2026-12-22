@@ -5071,6 +5071,10 @@ class QL_Admin {
         }
         
         do_action('ql_project_updated', $project_id, $update_data);
+        
+        if (($update_data['status'] ?? '') === 'archived' && $project->status !== 'archived') {
+            do_action('ql_project_archived', $project_id);
+        }
     }
     
     /**
@@ -5104,37 +5108,12 @@ class QL_Admin {
         $wpdb->query('START TRANSACTION');
         
         try {
-            // Excluir tarefas
-            $wpdb->delete($wpdb->prefix . 'ql_tasks', ['project_id' => $project_id]);
-            
-            // Excluir anexos
-            $wpdb->delete($wpdb->prefix . 'ql_attachments', ['project_id' => $project_id]);
-            
-            // Excluir colunas dos quadros
-            $boards = $wpdb->get_col($wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}ql_boards WHERE project_id = %d",
-                $project_id
-            ));
-            
-            foreach ($boards as $board_id) {
-                $wpdb->delete($wpdb->prefix . 'ql_columns', ['board_id' => $board_id]);
+            $result = QL_Project::get_instance()->delete($project_id);
+            if (is_wp_error($result)) {
+                throw new Exception($result->get_error_message());
             }
             
-            // Excluir quadros
-            $wpdb->delete($wpdb->prefix . 'ql_boards', ['project_id' => $project_id]);
-            
-            // Excluir membros do projeto
-            $wpdb->delete($wpdb->prefix . 'ql_project_members', ['project_id' => $project_id]);
-            
-            // Excluir metadados
-            $wpdb->delete($wpdb->prefix . 'ql_project_meta', ['project_id' => $project_id]);
-            
-            // Finalmente, excluir o projeto
-            $wpdb->delete($wpdb->prefix . 'ql_projects', ['id' => $project_id]);
-            
             $wpdb->query('COMMIT');
-            
-            do_action('ql_project_deleted', $project_id);
             
         } catch (Exception $e) {
             $wpdb->query('ROLLBACK');

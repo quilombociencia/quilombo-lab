@@ -38,14 +38,6 @@ class QL_Trilha_Sync {
         // Registrar custom post types se necessário
         $this->register_custom_taxonomy();
         
-        // AJAX hooks
-        add_action('wp_ajax_ql_sync_trilha_moodle', [$this, 'ajax_sync_trilha_moodle']);
-        add_action('wp_ajax_ql_create_project_from_trilha', [$this, 'ajax_create_project_from_trilha']);
-        
-        // Webhook listener para Moodle
-        add_action('wp_ajax_nopriv_ql_moodle_webhook', [$this, 'handle_moodle_webhook']);
-        add_action('wp_ajax_ql_moodle_webhook', [$this, 'handle_moodle_webhook']);
-        
         // Cron job para sincronização automática
         add_action('ql_trilha_auto_sync', [$this, 'scheduled_trilha_sync']);
         

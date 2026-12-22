@@ -435,7 +435,9 @@ class QL_Task {
             return new WP_Error('insufficient_permissions', 'Sem permissão para excluir esta tarefa');
         }
         
-        // Verificação de subtarefas temporariamente desabilitada
+        foreach (['ql_attachments', 'ql_task_activities'] as $table) {
+            $wpdb->delete($wpdb->prefix . $table, ['task_id' => $task_id], ['%d']);
+        }
         
         $result = $wpdb->delete($this->table_name, ['id' => $task_id], ['%d']);
         
@@ -468,69 +470,61 @@ class QL_Task {
     }
 
     /**
-     * Obter projetos do usuário
+     * Obter tarefas de um quadro
      */
-    public static function get_user_projects($user_id = null) {
-        if ($user_id === null) {
-            $user_id = get_current_user_id();
+    public function get_by_board($board_id) {
+        return $this->get_tasks_where('t.board_id = %d', [$board_id], 't.column_id ASC, t.position ASC');
+    }
+    
+    /**
+     * Obter tarefas atribuídas a um usuário
+     */
+    public function get_user_tasks($user_id) {
+        return $this->get_tasks_where('t.assigned_user_id = %d', [$user_id], 't.due_date IS NULL, t.due_date ASC');
+    }
+    
+    /**
+     * Buscar tarefas por título ou descrição.
+     * Não filtra por acesso: quem chama deve verificar o project_id de cada resultado.
+     */
+    public function search($search_term) {
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like($search_term) . '%';
+        
+        return $this->get_tasks_where('(t.title LIKE %s OR t.description LIKE %s)', [$like, $like], 't.updated_at DESC');
+    }
+    
+    private function get_tasks_where($where, $params, $order) {
+        global $wpdb;
+        
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT t.*, 
+                    u1.display_name as creator_name,
+                    u2.display_name as assigned_user_name
+             FROM {$this->table_name} t
+             LEFT JOIN {$wpdb->users} u1 ON t.creator_id = u1.ID
+             LEFT JOIN {$wpdb->users} u2 ON t.assigned_user_id = u2.ID
+             WHERE {$where}
+             ORDER BY {$order}",
+            $params
+        ), ARRAY_A) ?: [];
+    }
+    
+    /**
+     * Excluir as tarefas de um quadro, com seus anexos e atividades
+     */
+    public function delete_by_board($board_id) {
+        global $wpdb;
+        
+        foreach (['ql_attachments', 'ql_task_activities'] as $table) {
+            $wpdb->query($wpdb->prepare(
+                "DELETE x FROM {$wpdb->prefix}{$table} x
+                 JOIN {$this->table_name} t ON t.id = x.task_id
+                 WHERE t.board_id = %d",
+                $board_id
+            ));
         }
         
-        global $wpdb;
-        
-        // Buscar projetos onde o usuário é membro ou owner
-        $projects = $wpdb->get_results($wpdb->prepare(
-            "SELECT p.* FROM {$wpdb->prefix}ql_projects p 
-             LEFT JOIN {$wpdb->prefix}ql_project_members pm ON p.id = pm.project_id 
-             WHERE p.owner_id = %d OR pm.user_id = %d 
-             GROUP BY p.id 
-             ORDER BY p.updated_at DESC",
-            $user_id, $user_id
-        ));
-        
-        return $projects ?: [];
-    }
-
-    /**
-     * Criar projeto a partir de dados GC
-     */
-    public static function create_from_gc_project($gc_projeto_id, $projeto_data) {
-        // Esta função é chamada via integração
-        return QL_GC_Integration::get_instance()->on_gc_project_created($gc_projeto_id, $projeto_data);
-    }
-    
-    /**
-     * Sincronizar projeto com dados do GC
-     */
-    public static function sync_from_gc_project($ql_project_id, $projeto_data) {
-        global $wpdb;
-        
-        $update_data = [
-            'name' => $projeto_data['nome'],
-            'description' => $projeto_data['descricao'] ?? '',
-            'status' => self::map_gc_status_to_ql($projeto_data['status']),
-            'updated_at' => current_time('mysql')
-        ];
-        
-        $result = $wpdb->update(
-            $wpdb->prefix . 'ql_projects',
-            $update_data,
-            ['id' => $ql_project_id]
-        );
-        
-        return $result;
-    }
-    
-    /**
-     * Mapear status do GC para QL
-     */
-    private static function map_gc_status_to_ql($gc_status) {
-        $status_map = [
-            'ativo' => 'active',
-            'pausado' => 'on_hold',
-            'concluido' => 'completed',
-            'cancelado' => 'archived'
-        ];
-        
-        return $status_map[$gc_status] ?? 'active';
+        return $wpdb->delete($this->table_name, ['board_id' => $board_id], ['%d']) !== false;
     }
 }

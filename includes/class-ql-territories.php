@@ -2973,7 +2973,7 @@ class QL_Territories {
      */
     private function get_available_instances() {
         if (class_exists('QL_Instances')) {
-            return QL_Instances::get_all_instances();
+            return QL_Instances::get_instance()->get_all_instances();
         }
 
         return [];

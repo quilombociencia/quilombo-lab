@@ -17,6 +17,7 @@ class QL_Admin_Resync_Tool {
     public static function init() {
         add_action('admin_menu', [__CLASS__, 'add_admin_menu'], 99);
         add_action('wp_ajax_ql_force_resync_projects', [__CLASS__, 'ajax_force_resync']);
+        add_action('wp_ajax_ql_reset_sync_flag', [__CLASS__, 'ajax_reset_sync_flag']);
     }
     
     /**
@@ -240,6 +241,20 @@ class QL_Admin_Resync_Tool {
             </tbody>
         </table>
         <?php
+    }
+    
+    /**
+     * AJAX para agendar a ressincronização para o próximo carregamento
+     */
+    public static function ajax_reset_sync_flag() {
+        check_ajax_referer('ql_admin_nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error('Permissões insuficientes');
+        }
+        
+        delete_option('ql_projects_pages_synced');
+        wp_send_json_success();
     }
     
     /**

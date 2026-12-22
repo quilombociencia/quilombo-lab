@@ -603,7 +603,9 @@ class QL_API {
         if ($type === 'all' || $type === 'tasks') {
             if (class_exists('QL_Task')) {
                 $task_model = QL_Task::get_instance();
-                $results['tasks'] = $task_model->search($search_term);
+                $results['tasks'] = array_values(array_filter($task_model->search($search_term), function($task) {
+                    return QL_Project::current_user_can_view($task['project_id']);
+                }));
             }
         }
         

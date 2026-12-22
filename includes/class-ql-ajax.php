@@ -572,26 +572,16 @@ class QL_Ajax {
                 throw new Exception('Tabela de tarefas não existe');
             }
             
-            // Limpar tarefas de exemplo (títulos que indicam serem exemplos)
-            $example_patterns = [
-                '%exemplo%',
-                '%test%',
-                '%demo%',
-                '%sample%',
-                '%Criar página inicial%',
-                '%Configurar SEO%',
-                '%Implementar sistema%',
-                '%Testar responsividade%',
-                '%Configurar servidor%'
-            ];
+            // Só as tarefas do "Projeto Demo", marcadas com a referência DEMO-nnn.
+            // Não procurar por palavras do título: "%test%" também casa com "Contestação".
+            $task_ids = $wpdb->get_col("SELECT id FROM {$tasks_table} WHERE reference REGEXP '^DEMO-[0-9]+$'");
+            $task_model = QL_Task::get_instance();
             
             $deleted_count = 0;
-            foreach ($example_patterns as $pattern) {
-                $count = $wpdb->query($wpdb->prepare(
-                    "DELETE FROM {$tasks_table} WHERE title LIKE %s",
-                    $pattern
-                ));
-                $deleted_count += $count;
+            foreach ($task_ids as $task_id) {
+                if ($task_model->delete($task_id) === true) {
+                    $deleted_count++;
+                }
             }
             
             $this->send_response(true, [

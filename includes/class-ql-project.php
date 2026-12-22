@@ -31,8 +31,8 @@ class QL_Project {
         
         // Hooks para integrar com sistema de responsabilidades
         add_action('ql_circle_formed', [$this, 'on_circle_formed'], 10, 2);
-        add_action('ql_member_added_to_instance', [$this, 'check_circle_completion'], 10, 3);
-        add_action('ql_member_removed_from_instance', [$this, 'check_circle_deactivation'], 10, 3);
+        add_action('ql_instance_member_added', [$this, 'check_circle_completion'], 10, 3);
+        add_action('ql_instance_member_removed', [$this, 'check_circle_deactivation'], 10, 3);
     }
     
     /**
@@ -122,6 +122,7 @@ class QL_Project {
         
         $project_data = [
             'name' => sanitize_text_field($data['name']),
+            'slug' => $this->generate_unique_slug($data['name']),
             'description' => !empty($data['description']) ? sanitize_textarea_field($data['description']) : '',
             'status' => $initial_status,
             'visibility' => !empty($data['visibility']) ? sanitize_text_field($data['visibility']) : 'team',
@@ -199,6 +200,23 @@ class QL_Project {
         do_action('ql_project_created', $project_id, $project_data);
         
         return $project_id;
+    }
+    
+    /**
+     * Gerar slug único a partir do nome
+     */
+    private function generate_unique_slug($name) {
+        global $wpdb;
+        
+        $base = sanitize_title($name) ?: 'projeto';
+        $slug = $base;
+        $suffix = 2;
+        
+        while ($wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->table_name} WHERE slug = %s", $slug))) {
+            $slug = $base . '-' . $suffix++;
+        }
+        
+        return $slug;
     }
     
     /**
@@ -282,7 +300,9 @@ class QL_Project {
         // Contar membros restantes
         $members = $instances->get_instance_members($instance_id);
         
-        if (count($members) < 3) {
+        $project = $this->get_by_id($project_id);
+        
+        if (count($members) < 3 && $project && $project['status'] === 'active') {
             $this->deactivate_project($project_id, 'insufficient_members');
         }
     }
@@ -384,18 +404,14 @@ class QL_Project {
             }
         }
         
-        // Criar fundo na Gestão Coletiva (se integrado)
-        if (class_exists('QL_GC_Integration')) {
-            $gc_integration = QL_GC_Integration::get_instance();
-            $gc_integration->create_project_fund($project_id);
-        }
-        
         // Publicar página do projeto no WordPress
         $this->publish_project_page($project_id);
         
         // Disparar hooks
         do_action('ql_project_activated', $project_id, $project);
-        do_action('ql_circle_formed', $project_circles[0]->id, $project_id);
+        if (!empty($project_circles)) {
+            do_action('ql_circle_formed', $project_circles[0]->id, $project_id);
+        }
         
         error_log("QL Project: Projeto {$project_id} ativado - círculo completo formado");
         
@@ -418,12 +434,6 @@ class QL_Project {
         
         if (!$result) {
             return false;
-        }
-        
-        // Pausar fundo na Gestão Coletiva
-        if (class_exists('QL_GC_Integration')) {
-            $gc_integration = QL_GC_Integration::get_instance();
-            $gc_integration->pause_project_fund($project_id);
         }
         
         // Atualizar página do projeto para rascunho
@@ -625,6 +635,10 @@ class QL_Project {
         // Hook para extensibilidade
         do_action('ql_project_updated', $project_id, $update_data);
         
+        if (($update_data['status'] ?? '') === 'archived' && $project['status'] !== 'archived') {
+            do_action('ql_project_archived', $project_id);
+        }
+        
         return true;
     }
     
@@ -659,6 +673,8 @@ class QL_Project {
             ['project_id' => $project_id],
             ['%d']
         );
+        
+        $wpdb->delete($wpdb->prefix . 'ql_project_meta', ['project_id' => $project_id], ['%d']);
         
         // Excluir projeto
         $result = $wpdb->delete(

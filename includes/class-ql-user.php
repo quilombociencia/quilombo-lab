@@ -26,6 +26,7 @@ class QL_User {
         add_action('edit_user_profile', [$this, 'show_user_profile_fields']);
         add_action('personal_options_update', [$this, 'save_user_profile_fields']);
         add_action('edit_user_profile_update', [$this, 'save_user_profile_fields']);
+        add_action('wp_ajax_ql_add_user_to_project', [$this, 'ajax_add_user_to_project']);
     }
     
     public function init() {
@@ -394,6 +395,30 @@ class QL_User {
             "SELECT id, name FROM {$wpdb->prefix}ql_projects WHERE status = 'active' ORDER BY name ASC",
             ARRAY_A
         );
+    }
+    
+    /**
+     * AJAX - Adicionar usuário a projeto pela tela de perfil
+     */
+    public function ajax_add_user_to_project() {
+        if (!wp_verify_nonce($_POST['nonce'] ?? '', 'ql_admin_nonce') || !current_user_can('manage_options')) {
+            wp_send_json_error('Permissões insuficientes', 403);
+        }
+        
+        $user_id = intval($_POST['user_id'] ?? 0);
+        $project_id = intval($_POST['project_id'] ?? 0);
+        $role = sanitize_key($_POST['role'] ?? 'member');
+        
+        if (!get_userdata($user_id) || !QL_Project::get_instance()->get_by_id($project_id)) {
+            wp_send_json_error('Usuário ou projeto não encontrado');
+        }
+        
+        if (!in_array($role, ['member', 'manager', 'observer'], true)) {
+            wp_send_json_error('Papel inválido');
+        }
+        
+        $this->add_user_to_project($user_id, $project_id, $role);
+        wp_send_json_success();
     }
     
     /**

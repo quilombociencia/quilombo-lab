@@ -159,6 +159,9 @@ class QL_Contestations {
         
         // Determinar prazos baseados na urgência
         $urgency = $data['urgency_level'] ?? 'medium';
+        if (!in_array($urgency, ['low', 'medium', 'high', 'critical'], true)) {
+            $urgency = 'medium';
+        }
         $deadlines = $this->calculate_deadlines($urgency);
         
         // Determinar instâncias e autoridades afetadas

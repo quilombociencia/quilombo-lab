@@ -705,8 +705,8 @@ class QuilomboLaboratorio {
      */
     public function on_gc_project_updated($projeto_id, $projeto_data) {
         // Sincronizar dados com estrutura do laboratório
-        if (class_exists('QL_Project')) {
-            QL_Project::sync_from_gc_project($projeto_id, $projeto_data);
+        if (class_exists('QL_GC_Integration')) {
+            QL_GC_Integration::get_instance()->on_gc_project_updated($projeto_id, $projeto_data);
         }
         
         // Sincronizar página amigável do projeto
@@ -1081,28 +1081,28 @@ QuilomboLaboratorio::get_instance();
 // Funções utilitárias globais
 function ql_get_project($project_id) {
     if (class_exists('QL_Project')) {
-        return QL_Project::get_by_id($project_id);
+        return QL_Project::get_instance()->get_by_id($project_id);
     }
     return null;
 }
 
 function ql_get_current_user_projects() {
     if (class_exists('QL_Project')) {
-        return QL_Project::get_user_projects(get_current_user_id());
+        return QL_Project::get_instance()->get_user_projects(get_current_user_id());
     }
     return [];
 }
 
 function ql_create_task($project_id, $task_data) {
     if (class_exists('QL_Task')) {
-        return QL_Task::create($project_id, $task_data);
+        return QL_Task::get_instance()->create(array_merge($task_data, ['project_id' => $project_id]));
     }
     return null;
 }
 
 function ql_get_project_board($project_id) {
     if (class_exists('QL_Board')) {
-        return QL_Board::get_by_project($project_id);
+        return QL_Board::get_instance()->get_by_project($project_id);
     }
     return null;
 }

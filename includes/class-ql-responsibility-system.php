@@ -80,10 +80,6 @@ class QL_Responsibility_System {
         add_action('wp_ajax_ql_transfer_responsibility', [$this, 'ajax_transfer_responsibility']);
         add_action('wp_ajax_ql_create_consultation', [$this, 'ajax_create_consultation']);
         add_action('wp_ajax_ql_vote_consultation', [$this, 'ajax_vote_consultation']);
-        
-        // Hooks para verificar decisões
-        add_filter('ql_can_make_decision', [$this, 'check_decision_authority'], 10, 4);
-        add_action('ql_before_important_action', [$this, 'require_consultation'], 10, 3);
     }
     
     public function init() {

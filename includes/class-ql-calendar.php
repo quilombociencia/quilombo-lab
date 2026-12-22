@@ -904,11 +904,6 @@ class QL_Calendar {
             $synced_count += $this->sync_tribe_events();
         }
         
-        // Integração com Event Organiser plugin
-        if (function_exists('eo_get_events')) {
-            $synced_count += $this->sync_event_organiser_events();
-        }
-        
         // Integração com eventos nativos do WordPress (posts customizados)
         $synced_count += $this->sync_custom_wp_events();
         
