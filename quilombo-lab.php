@@ -182,7 +182,8 @@ class QuilomboLaboratorio {
             'class-ql-team-formation.php',
             'class-ql-user-sync.php',
             'class-ql-unified-permissions.php',
-            'class-ql-sso.php',
+            // 'class-ql-sso.php' DESATIVADO: ajax_sso_login entregava sessão a visitantes sem
+            // autenticação. Não reativar sem segredo compartilhado/assinatura entre os sistemas.
             'class-ql-admin.php',
             'class-ql-api.php',
             'class-ql-ajax.php',
