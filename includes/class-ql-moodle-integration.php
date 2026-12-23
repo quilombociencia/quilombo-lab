@@ -762,6 +762,8 @@ class QL_Moodle_Integration {
             throw new Exception('Erro ao buscar cursos do Moodle');
         }
         
+        $courses = $this->add_course_images($courses);
+        
         // Verificar se conseguimos acessar o curso principal (ID 1)
         $site_course_accessible = $this->check_site_course_access();
         
@@ -781,6 +783,31 @@ class QL_Moodle_Integration {
         }
         
         // Se tem acesso ao curso principal, retornar todos os cursos
+        return $courses;
+    }
+    
+    /**
+     * core_course_get_courses não informa a imagem da trilha: buscar em outra função.
+     * Se a busca falhar, 'overviewfiles' fica ausente e a imagem atual do projeto é mantida.
+     */
+    private function add_course_images($courses) {
+        try {
+            $response = $this->call_moodle_api('core_course_get_courses_by_field', [
+                'field' => 'ids',
+                'value' => implode(',', array_column($courses, 'id'))
+            ]);
+        } catch (Exception $e) {
+            error_log('QL Moodle: Não foi possível buscar as imagens das trilhas: ' . $e->getMessage());
+            return $courses;
+        }
+        
+        $files = array_column($response['courses'] ?? [], 'overviewfiles', 'id');
+        foreach ($courses as &$course) {
+            if (isset($files[$course['id']])) {
+                $course['overviewfiles'] = $files[$course['id']];
+            }
+        }
+        
         return $courses;
     }
     
@@ -1366,7 +1393,12 @@ class QL_Moodle_Integration {
             
             $response = $this->make_request($params);
             
-            return $response ?: [];
+            // Lista vazia significa que não há grupos, e isso arquiva círculos: só aceitar uma lista de verdade
+            if (!is_array($response)) {
+                throw new Exception('Resposta inválida do Moodle ao listar os grupos');
+            }
+            
+            return $response;
             
         } catch (Exception $e) {
             error_log('QL Moodle: Erro ao buscar grupos do curso: ' . $e->getMessage());
@@ -1688,7 +1720,7 @@ class QL_Moodle_Integration {
         // Nome do projeto - se for curso principal, usar nome especial
         $is_virtual = isset($course['_is_virtual_site_course']);
         $project_name = $is_site_course ? 'Projeto do Coletivo - ' . $course['fullname'] : $course['fullname'];
-        $project_slug = $is_site_course ? 'projeto-coletivo' : sanitize_title($course['shortname']);
+        $project_slug = QL_Project::get_instance()->generate_unique_slug($is_site_course ? 'projeto-coletivo' : $course['shortname']);
         
         // Adicionar indicação se é curso virtual (acesso limitado)
         if ($is_virtual && $is_site_course) {
@@ -1753,7 +1785,7 @@ class QL_Moodle_Integration {
         
         // Verificar se o tipo de trilha mudou
         $current_project = $wpdb->get_row($wpdb->prepare(
-            "SELECT settings FROM {$wpdb->prefix}ql_projects WHERE id = %d",
+            "SELECT settings, featured_image_id FROM {$wpdb->prefix}ql_projects WHERE id = %d",
             $project_id
         ));
         
@@ -1772,14 +1804,15 @@ class QL_Moodle_Integration {
                 'moodle_course_id' => $course['id'],
                 'auto_sync' => true
             ])),
-            'created_at' => current_time('mysql')
+            'updated_at' => current_time('mysql'),
+            'featured_image_id' => $this->get_updated_project_image($course, (int) ($current_project->featured_image_id ?? 0))
         ];
         
         $result = $wpdb->update(
             $wpdb->prefix . 'ql_projects',
             $update_data,
             ['id' => $project_id],
-            ['%s', '%s', '%s', '%s', '%s', '%s', '%s'],
+            ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d'],
             ['%d']
         );
         
@@ -1797,6 +1830,8 @@ class QL_Moodle_Integration {
         if ($trilha_type === 'criacao') {
             $this->check_and_update_creation_boards_with_old_template($project_id);
         }
+        
+        QL_Public::get_instance()->sync_public_post_on_update($project_id);
         
         return $project_id;
     }
@@ -2985,10 +3020,11 @@ class QL_Moodle_Integration {
                 return;
             }
             
-            if ($result['created'] || $result['members_added'] || $result['members_removed']) {
+            if ($result['created'] || $result['archived'] || $result['members_added'] || $result['members_removed']) {
                 error_log(sprintf(
-                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d membros adicionados, %d removidos',
+                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d arquivados, %d membros adicionados, %d removidos',
                     $result['created'],
+                    $result['archived'],
                     $result['members_added'],
                     $result['members_removed']
                 ));
@@ -4522,13 +4558,33 @@ class QL_Moodle_Integration {
      * Obter imagem em destaque para o projeto baseado no curso Moodle
      */
     private function get_project_featured_image($course, $is_site_course = false) {
-        // Se é projeto do coletivo (trilha ID 1), baixar logo do site Moodle
-        if ($is_site_course) {
-            return $this->get_moodle_site_logo();
+        // A imagem da própria trilha vem primeiro; sem ela, o logo do site
+        return $this->import_course_image($course) ?: ($this->get_moodle_site_logo() ?: null);
+    }
+    
+    /**
+     * Imagem de um projeto já existente, acompanhando trocas feitas no Moodle
+     */
+    private function get_updated_project_image($course, $current_image_id) {
+        $has_current = $current_image_id && wp_attachment_is_image($current_image_id);
+        
+        // Moodle não informou as imagens: manter a atual
+        if (!isset($course['overviewfiles'])) {
+            return $current_image_id ?: null;
         }
         
-        // Para outras trilhas, tentar obter imagem do curso
-        return $this->get_moodle_course_image($course);
+        $image_id = $this->import_course_image($course);
+        if ($image_id) {
+            return $image_id;
+        }
+        
+        // A trilha tem imagem mas não foi possível baixar, ou a atual não veio da trilha: manter
+        $came_from_course = (int) get_post_meta($current_image_id, '_ql_moodle_course_id', true) === (int) $course['id'];
+        if ($has_current && (!empty($course['overviewfiles']) || !$came_from_course)) {
+            return $current_image_id;
+        }
+        
+        return $this->get_moodle_site_logo() ?: null;
     }
     
     /**
@@ -4568,42 +4624,39 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Obter imagem do curso Moodle e importar para WordPress
+     * Importar a imagem da trilha para o WordPress, reaproveitando a que já foi importada
      */
-    private function get_moodle_course_image($course) {
-        // Verificar se já foi baixado anteriormente
-        $cache_key = 'ql_moodle_course_image_' . $course['id'];
-        $cached_image_id = get_transient($cache_key);
-        if ($cached_image_id && wp_get_attachment_url($cached_image_id)) {
-            return $cached_image_id;
+    private function import_course_image($course) {
+        foreach ($course['overviewfiles'] ?? [] as $file) {
+            if (empty($file['fileurl']) || !$this->is_image_url($file['fileurl'])) {
+                continue;
+            }
+            
+            // Muda quando a imagem é trocada no Moodle
+            $key = md5($file['fileurl'] . '|' . ($file['timemodified'] ?? '') . '|' . ($file['filesize'] ?? ''));
+            
+            $existing = get_posts([
+                'post_type' => 'attachment',
+                'post_status' => 'inherit',
+                'meta_key' => '_ql_moodle_image_key',
+                'meta_value' => $key,
+                'numberposts' => 1,
+                'fields' => 'ids'
+            ]);
+            if ($existing && file_exists((string) get_attached_file($existing[0]))) {
+                return $existing[0];
+            }
+            
+            $image_id = $this->download_and_import_image($file['fileurl'], 'trilha-' . $course['id']);
+            if ($image_id) {
+                update_post_meta($image_id, '_ql_moodle_image_key', $key);
+                update_post_meta($image_id, '_ql_moodle_course_id', (int) $course['id']);
+                update_post_meta($image_id, '_wp_attachment_image_alt', sanitize_text_field($course['fullname'] ?? ''));
+                return $image_id;
+            }
         }
         
-        try {
-            // Verificar se o curso tem arquivos de overview (imagem do curso)
-            if (isset($course['overviewfiles']) && !empty($course['overviewfiles'])) {
-                $image_id = $this->download_course_overview_image($course);
-                
-                if ($image_id) {
-                    // Cache por 24 horas
-                    set_transient($cache_key, $image_id, DAY_IN_SECONDS);
-                    error_log("QL Moodle: Imagem da trilha {$course['id']} sincronizada (ID: $image_id)");
-                    return $image_id;
-                }
-            }
-            
-            // Se não tem imagem específica, usar logo do site Moodle
-            $site_logo_id = $this->get_moodle_site_logo();
-            if ($site_logo_id) {
-                return $site_logo_id;
-            }
-            
-            // Último fallback: logo do WordPress
-            return $this->get_wordpress_site_logo_id();
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle: Erro ao sincronizar imagem da trilha {$course['id']}: " . $e->getMessage());
-            return $this->get_wordpress_site_logo_id();
-        }
+        return false;
     }
     
     /**
@@ -4680,46 +4733,18 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Baixar imagem de overview do curso
-     */
-    private function download_course_overview_image($course) {
-        try {
-            if (!isset($course['overviewfiles']) || empty($course['overviewfiles'])) {
-                return false;
-            }
-            
-            // Pegar o primeiro arquivo de imagem
-            foreach ($course['overviewfiles'] as $file) {
-                if (isset($file['fileurl']) && $this->is_image_url($file['fileurl'])) {
-                    $filename_base = 'moodle-course-' . $course['id'] . '-' . sanitize_file_name($file['filename'] ?? 'image');
-                    $attachment_id = $this->download_and_import_image($file['fileurl'], $filename_base);
-                    
-                    if ($attachment_id) {
-                        return $attachment_id;
-                    }
-                }
-            }
-            
-            return false;
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle: Erro ao baixar imagem do curso {$course['id']}: " . $e->getMessage());
-            return false;
-        }
-    }
-    
-    /**
      * Baixar e importar imagem para WordPress Media Library
      */
     private function download_and_import_image($url, $filename_base) {
         try {
-            // Adicionar token à URL se necessário
+            // O token só vai na requisição: nunca no banco nem no log
+            $request_url = $url;
             if (strpos($url, 'pluginfile.php') !== false && !empty($this->moodle_token)) {
-                $url .= (strpos($url, '?') !== false ? '&' : '?') . 'token=' . $this->moodle_token;
+                $request_url .= (strpos($url, '?') !== false ? '&' : '?') . 'token=' . $this->moodle_token;
             }
             
             // Download da imagem
-            $response = wp_remote_get($url, [
+            $response = wp_remote_get($request_url, [
                 'timeout' => 30,
                 'headers' => [
                     'User-Agent' => 'Quilombo Lab WordPress Plugin'
@@ -4741,7 +4766,7 @@ class QL_Moodle_Integration {
             }
             
             // Validar tipo de arquivo
-            $content_type = wp_remote_retrieve_header($response, 'content-type');
+            $content_type = strtolower(trim(strtok((string) wp_remote_retrieve_header($response, 'content-type'), ';')));
             if (!$this->is_valid_image_type($content_type)) {
                 throw new Exception('Tipo de arquivo inválido: ' . $content_type);
             }

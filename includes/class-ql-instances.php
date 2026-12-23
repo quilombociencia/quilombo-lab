@@ -344,6 +344,10 @@ class QL_Instances {
             return new WP_Error('instance_not_found', 'Instância não encontrada');
         }
         
+        if ($instance->status === 'archived') {
+            return new WP_Error('instance_archived', 'Esta instância está arquivada');
+        }
+        
         // Verificar limites para círculos
         if ($instance->type === 'circulo') {
             $member_count = $this->get_member_count($instance_id);
@@ -453,7 +457,7 @@ class QL_Instances {
      */
     public function update_instance_status($instance_id) {
         $instance = $this->get_instance_by_id($instance_id);
-        if (!$instance) return;
+        if (!$instance || $instance->status === 'archived') return;
         
         $type_config = self::INSTANCE_TYPES[$instance->type];
         $member_count = $this->get_member_count($instance_id);
@@ -544,7 +548,7 @@ class QL_Instances {
             $params[] = $child_type;
         }
 
-        $sql .= " AND i.status != 'deleted' ORDER BY i.name ASC";
+        $sql .= " AND i.status NOT IN ('deleted', 'archived') ORDER BY i.name ASC";
 
         return $wpdb->get_results($wpdb->prepare($sql, $params));
     }
@@ -564,7 +568,7 @@ class QL_Instances {
             $sql .= " AND status = %s";
             $params[] = $status;
         } else {
-            $sql .= " AND status != 'deleted'";
+            $sql .= " AND status NOT IN ('deleted', 'archived')";
         }
 
         $sql .= " ORDER BY name ASC";
@@ -573,13 +577,13 @@ class QL_Instances {
     }
 
     /**
-     * Obter todas as instâncias não excluídas
+     * Obter todas as instâncias em uso (nem excluídas, nem arquivadas)
      */
     public function get_all_instances() {
         global $wpdb;
         
         return $wpdb->get_results(
-            "SELECT * FROM {$wpdb->prefix}ql_instances WHERE status != 'deleted' ORDER BY type ASC, name ASC"
+            "SELECT * FROM {$wpdb->prefix}ql_instances WHERE status NOT IN ('deleted', 'archived') ORDER BY type ASC, name ASC"
         );
     }
     
@@ -682,7 +686,7 @@ class QL_Instances {
                    GROUP_CONCAT(DISTINCT m.user_id) as member_ids
             FROM $instances_table i
             LEFT JOIN {$wpdb->prefix}ql_instance_members m ON i.id = m.instance_id AND m.status = 'active'
-            WHERE i.status != 'deleted'
+            WHERE i.status NOT IN ('deleted', 'archived')
         ";
         
         if ($root_type) {
@@ -716,7 +720,7 @@ class QL_Instances {
     
     /**
      * Sincronizar os grupos das trilhas do Moodle: cada grupo é um círculo do projeto da trilha.
-     * Agrupamentos viram núcleos.
+     * O círculo de um grupo excluído é arquivado. Agrupamentos viram núcleos.
      */
     public function import_from_moodle_groups($course_id = null) {
         global $wpdb;
@@ -750,7 +754,7 @@ class QL_Instances {
         }
         
         $imported = [
-            'circles' => 0, 'created' => 0, 'nuclei' => 0,
+            'circles' => 0, 'created' => 0, 'archived' => 0, 'nuclei' => 0,
             'members' => 0, 'members_added' => 0, 'members_removed' => 0, 'errors' => []
         ];
         
@@ -759,9 +763,13 @@ class QL_Instances {
                 $trilha_id = (int) $trilha->moodle_course_id;
                 
                 try {
-                    foreach ($moodle->get_course_groups($trilha_id) as $group) {
+                    $groups = $moodle->get_course_groups($trilha_id);
+                    foreach ($groups as $group) {
                         $this->sync_moodle_group($moodle, $group, $trilha_id, (int) $trilha->project_id, $imported);
                     }
+                    
+                    // Depois dos demais grupos: um círculo novo pode manter o projeto ativo
+                    $imported['archived'] += $this->archive_circles_without_group($trilha_id, array_column($groups, 'id'));
                     
                     foreach ($moodle->get_course_groupings($trilha_id) as $grouping) {
                         $grouping['courseid'] = $trilha_id;
@@ -788,8 +796,8 @@ class QL_Instances {
      * Criar ou atualizar o círculo de um grupo e os seus membros
      */
     private function sync_moodle_group($moodle, $group, $course_id, $project_id, &$imported) {
-        $created = false;
-        $circle_id = $this->save_circle_from_group($group, $course_id, $project_id, $created);
+        $created = $restored = false;
+        $circle_id = $this->save_circle_from_group($group, $course_id, $project_id, $created, $restored);
         
         if (is_wp_error($circle_id)) {
             $imported['errors'][] = "Grupo {$group['name']}: " . $circle_id->get_error_message();
@@ -806,10 +814,16 @@ class QL_Instances {
         } catch (Exception $e) {
             // Sem a lista não dá para saber quem saiu: manter os membros como estão
             $imported['errors'][] = "Membros do grupo {$group['name']}: " . $e->getMessage();
+            if ($restored) {
+                do_action('ql_instance_restored', $circle_id);
+            }
             return;
         }
         
         $result = $this->sync_circle_members($circle_id, $users);
+        if ($restored) {
+            do_action('ql_instance_restored', $circle_id);
+        }
         $imported['members'] += $this->get_member_count($circle_id);
         $imported['members_added'] += $result['added'];
         $imported['members_removed'] += $result['removed'];
@@ -826,7 +840,7 @@ class QL_Instances {
     /**
      * Localizar o círculo de um grupo; criar se não existir, atualizar se mudou no Moodle
      */
-    private function save_circle_from_group($group, $course_id, $project_id, &$created) {
+    private function save_circle_from_group($group, $course_id, $project_id, &$created, &$restored) {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_instances';
@@ -856,12 +870,21 @@ class QL_Instances {
             'project_id' => $project_id
         ]);
         
+        // O grupo voltou a aparecer no Moodle: tirar o círculo do arquivo
+        $restored = $circle && $circle->status === 'archived';
+        if ($restored) {
+            unset($metadata['archived_at'], $metadata['archived_reason']);
+        }
+        
         $data = [
             'name' => sanitize_text_field($group['name']),
             'description' => sanitize_textarea_field($group['description'] ?? ''),
             'project_id' => $project_id,
             'metadata' => wp_json_encode($metadata)
         ];
+        if ($restored) {
+            $data['status'] = 'empty';
+        }
         
         if ($circle) {
             $circle_id = (int) $circle->id;
@@ -872,6 +895,9 @@ class QL_Instances {
                     }
                     break;
                 }
+            }
+            if ($restored) {
+                $this->update_instance_status($circle_id);
             }
         } else {
             $data += [
@@ -910,6 +936,47 @@ class QL_Instances {
         }
         
         return $circle_id;
+    }
+    
+    /**
+     * Arquivar os círculos da trilha cujo grupo não existe mais no Moodle.
+     * O círculo e os seus membros ficam guardados; só deixam de contar.
+     */
+    private function archive_circles_without_group($course_id, $group_ids) {
+        global $wpdb;
+        
+        $table_name = $wpdb->prefix . 'ql_instances';
+        $group_ids = array_map('intval', $group_ids);
+        $archived = 0;
+        
+        $circles = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, parent_instance_id, metadata FROM $table_name
+             WHERE type = 'circulo' AND status NOT IN ('deleted', 'archived')
+               AND JSON_EXTRACT(metadata, '$.moodle_course_id') = %d",
+            $course_id
+        ));
+        
+        foreach ($circles as $circle) {
+            $metadata = json_decode($circle->metadata, true) ?: [];
+            if (empty($metadata['moodle_group_id']) || in_array((int) $metadata['moodle_group_id'], $group_ids, true)) {
+                continue;
+            }
+            
+            $metadata['archived_at'] = current_time('mysql');
+            $metadata['archived_reason'] = 'moodle_group_deleted';
+            
+            if (!$wpdb->update($table_name, ['status' => 'archived', 'metadata' => wp_json_encode($metadata)], ['id' => $circle->id])) {
+                continue;
+            }
+            
+            $archived++;
+            if ($circle->parent_instance_id) {
+                $this->update_instance_status($circle->parent_instance_id);
+            }
+            do_action('ql_instance_archived', (int) $circle->id);
+        }
+        
+        return $archived;
     }
     
     /**

@@ -579,6 +579,20 @@
     object-fit: cover;
 }
 
+.ql-projeto-capa {
+    margin: 0 0 20px;
+}
+
+.ql-projeto-capa img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 420px;
+    object-fit: contain;
+    border-radius: var(--ql-public-radius, 8px);
+    background: var(--ql-public-bg, #f8f9fa);
+}
+
 .ql-projeto-content {
     padding: 20px;
 }

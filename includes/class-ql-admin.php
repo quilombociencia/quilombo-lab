@@ -1707,7 +1707,12 @@ class QL_Admin {
     private function get_project_page_url($project) {
         global $wpdb;
         
-        // 1. Verificar se existe página com meta ql_projeto_id (método primário)
+        $public_url = QL_Public::get_project_url($project->id, $project->slug);
+        if (strpos($public_url, 'projeto=') === false) {
+            return $public_url;
+        }
+        
+        // 1. Verificar se existe página com meta ql_projeto_id
         $page_id = $wpdb->get_var($wpdb->prepare(
             "SELECT post_id FROM {$wpdb->postmeta} 
              WHERE meta_key = 'ql_projeto_id' AND meta_value = %s 

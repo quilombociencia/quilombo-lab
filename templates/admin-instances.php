@@ -196,6 +196,29 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
             <?php endif; ?>
         </div>
         
+        <?php $arquivados = $instances_system->get_instances_by_type('circulo', 'archived'); ?>
+        <?php if ($arquivados): ?>
+        <!-- Círculos cujo grupo foi excluído no Moodle -->
+        <details class="ql-archived-circles" style="margin: 20px 0;">
+            <summary><strong>Círculos arquivados (<?php echo count($arquivados); ?>)</strong></summary>
+            <p class="description">O grupo destes círculos não existe mais no Moodle. O histórico foi mantido.</p>
+            <ul>
+                <?php foreach ($arquivados as $circulo):
+                    $projeto = $circulo->project_id ? QL_Project::get_instance()->get_by_id($circulo->project_id) : null;
+                    $dados = json_decode($circulo->metadata ?: '{}', true);
+                    $nomes = wp_list_pluck($instances_system->get_instance_members($circulo->id), 'display_name');
+                ?>
+                    <li>
+                        <strong><?php echo esc_html($circulo->name); ?></strong>
+                        <?php if ($projeto): ?>— Projeto: <?php echo esc_html($projeto['name']); ?><?php endif; ?>
+                        <?php if (!empty($dados['archived_at'])): ?>— arquivado em <?php echo esc_html(mysql2date('d/m/Y', $dados['archived_at'])); ?><?php endif; ?>
+                        <?php if ($nomes): ?>— Membros: <?php echo esc_html(implode(', ', $nomes)); ?><?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </details>
+        <?php endif; ?>
+        
         <!-- Criação de Comunidades a partir de Núcleos -->
         <?php 
         $nucleos = array_filter($hierarchy, function($i) { return $i->type === 'nucleo'; });

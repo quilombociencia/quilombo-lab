@@ -561,7 +561,7 @@ class QL_Governance_Modes {
             SELECT i.*, COUNT(m.id) as member_count
             FROM $instances_table i
             LEFT JOIN {$wpdb->prefix}ql_instance_members m ON i.id = m.instance_id AND m.status = 'active'
-            WHERE i.status != 'deleted'
+            WHERE i.status NOT IN ('deleted', 'archived')
             GROUP BY i.id
             ORDER BY i.type, i.created_at
         "));
@@ -622,7 +622,7 @@ class QL_Governance_Modes {
             SELECT i.id, i.name, i.type
             FROM {$wpdb->prefix}ql_instances i
             JOIN {$wpdb->prefix}ql_instance_members m ON i.id = m.instance_id
-            WHERE m.user_id = %d AND m.status = 'active'
+            WHERE m.user_id = %d AND m.status = 'active' AND i.status NOT IN ('deleted', 'archived')
         ", $user_id));
     }
     
