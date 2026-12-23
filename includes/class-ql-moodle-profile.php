@@ -33,16 +33,11 @@ class QL_Moodle_Profile {
              WHERE pm.user_id = %d ORDER BY p.is_coletivo DESC, p.name",
             $user->ID
         ));
-        $definitions = QL_Project_Roles::get_assignable_roles();
         ?>
         <h2 id="ql-moodle"><?php _e('Papéis nos projetos', 'quilombo-lab'); ?></h2>
         <ul>
             <?php foreach ($projects as $project):
-                $keys = array_column(QL_Organizational_Roles::get_instance()->get_user_roles($user->ID, 'project', $project->id), 'role_key');
-                if (QL_Public::is_collective_project($project->id)) {
-                    $keys = array_merge($keys, array_column(QL_Organizational_Roles::get_instance()->get_user_roles($user->ID, 'global'), 'role_key'));
-                }
-                $labels = array_merge([__('Participante', 'quilombo-lab')], array_column(array_intersect_key($definitions, array_flip($keys)), 'label'));
+                $labels = QL_Project_Roles::get_role_labels($user->ID, $project->id);
                 ?>
                 <li><strong><?php echo esc_html($project->name); ?>:</strong> <?php echo esc_html(implode(', ', $labels)); ?>
                     <?php if (QL_Project_Roles::can_manage($project->id)): ?>

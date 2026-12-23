@@ -169,8 +169,6 @@ class QL_Organizational_Roles {
     private function __construct() {
         add_action('init', [$this, 'init']);
         add_action('ql_install_tables', [$this, 'maybe_create_roles_table']);
-        // Comentado: menu movido para QL_Admin sob menu Organização
-        // add_action('admin_menu', [$this, 'add_admin_menu']);
         
         // Hooks para atribuição de papéis
         add_action('ql_assign_organizational_role', [$this, 'assign_role_to_user'], 10, 4);
@@ -588,38 +586,9 @@ class QL_Organizational_Roles {
     }
     
     /**
-     * Adicionar menu administrativo
-     */
-    public function add_admin_menu() {
-        add_submenu_page(
-            'quilombo-lab',
-            'Papéis Organizativos',
-            'Papéis Organizativos',
-            'manage_options',
-            'ql-organizational-roles',
-            [$this, 'admin_page']
-        );
-    }
-    
-    /**
-     * Página administrativa
+     * Tela Papéis, no menu Organização
      */
     public function admin_page() {
-        if (isset($_POST['assign_role']) && current_user_can('manage_options') && wp_verify_nonce($_POST['_wpnonce'], 'ql_assign_role')) {
-            $user_id = intval($_POST['user_id']);
-            $role_key = sanitize_text_field($_POST['role_key']);
-            $context_type = sanitize_text_field($_POST['context_type']);
-            $context_id = !empty($_POST['context_id']) ? intval($_POST['context_id']) : null;
-            
-            $result = $this->assign_role_to_user($user_id, $role_key, $context_type, $context_id);
-            
-            if (is_wp_error($result)) {
-                echo '<div class="notice notice-error"><p>Erro: ' . $result->get_error_message() . '</p></div>';
-            } else {
-                echo '<div class="notice notice-success"><p>Papel atribuído com sucesso!</p></div>';
-            }
-        }
-        
         include QL_PLUGIN_PATH . 'templates/admin-organizational-roles.php';
     }
     

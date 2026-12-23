@@ -205,11 +205,8 @@ class QL_Admin {
             global $wpdb;
             $table_name = $wpdb->prefix . 'ql_projects';
             
-            // Projetos do usuário
-            $user_projects = $wpdb->get_results($wpdb->prepare(
-                "SELECT * FROM {$table_name} WHERE owner_id = %d ORDER BY updated_at DESC LIMIT 5",
-                $user_id
-            ));
+            // Projetos de que a pessoa participa
+            $user_projects = QL_Project::get_instance()->get_user_projects($user_id);
             
             // Total de projetos
             $total_projects = $wpdb->get_var("SELECT COUNT(*) FROM {$table_name}");
@@ -248,16 +245,20 @@ class QL_Admin {
                 
                 <!-- Lista de Projetos Recentes -->
                 <div class="ql-recent-projects">
-                    <h2><?php _e('Seus Projetos Recentes', 'quilombo-lab'); ?></h2>
+                    <h2><?php _e('Seus Projetos', 'quilombo-lab'); ?></h2>
                     
                     <?php if (!empty($user_projects)): ?>
                         <div class="ql-projects-list">
-                            <?php foreach (array_slice($user_projects, 0, 5) as $project): ?>
+                            <?php foreach ($user_projects as $project): ?>
                                 <div class="ql-project-item">
                                     <div class="ql-project-info">
-                                        <h4><?php echo esc_html($project->name); ?></h4>
-                                        <p><?php echo esc_html($project->description ?: 'Sem descrição'); ?></p>
-                                        <small><?php printf(__('Criado em %s', 'quilombo-lab'), date('d/m/Y', strtotime($project->created_at))); ?></small>
+                                        <h4><?php $project_url = $this->get_project_page_url($project); ?>
+                                            <?php if ($project_url): ?>
+                                                <a href="<?php echo esc_url($project_url); ?>"><?php echo esc_html($project->name); ?></a>
+                                            <?php else: echo esc_html($project->name); endif; ?>
+                                        </h4>
+                                        <p><?php echo esc_html(wp_trim_words(wp_strip_all_tags((string) $project->description), 25) ?: __('Sem descrição', 'quilombo-lab')); ?></p>
+                                        <small><?php echo esc_html(implode(', ', QL_Project_Roles::get_role_labels($user_id, $project->id))); ?></small>
                                     </div>
                                     <div class="ql-project-status">
                                         <span class="ql-status-badge ql-status-<?php echo $project->status; ?>">
@@ -269,7 +270,7 @@ class QL_Admin {
                         </div>
                         
                         <p class="ql-view-all">
-                            <a href="<?php echo admin_url('admin.php?page=ql-projects'); ?>" class="button">
+                            <a href="<?php echo admin_url('admin.php?page=quilombo-lab-projetos'); ?>" class="button">
                                 <?php _e('Ver Todos os Projetos', 'quilombo-lab'); ?>
                             </a>
                         </p>
@@ -278,7 +279,7 @@ class QL_Admin {
                             <p><?php _e('Você ainda não participa de nenhum projeto.', 'quilombo-lab'); ?></p>
                             <?php if (current_user_can('ql_create_tasks')): ?>
                                 <p>
-                                    <a href="<?php echo admin_url('admin.php?page=ql-projects'); ?>" class="button button-primary">
+                                    <a href="<?php echo admin_url('admin.php?page=quilombo-lab-projetos'); ?>" class="button button-primary">
                                         <?php _e('Explorar Projetos', 'quilombo-lab'); ?>
                                     </a>
                                 </p>
@@ -506,10 +507,19 @@ class QL_Admin {
                         SELECT p.*, {$gc_select} as gc_nome 
                         FROM {$wpdb->prefix}ql_projects p 
                         {$gc_join} 
-                        ORDER BY p.created_at DESC 
-                        LIMIT 20
-                    ");
-                    $projects = $all_projects ?: $user_projects;
+                        ORDER BY p.created_at DESC
+                    ") ?: [];
+                    $only_mine = ($_GET['mostrar'] ?? '') === 'meus';
+                    $mine = array_flip(array_column($user_projects, 'id'));
+                    $my_projects = array_filter($all_projects, fn($project) => isset($mine[$project->id]));
+                    $projects = $only_mine ? $my_projects : $all_projects;
+                    
+                    $list_url = admin_url('admin.php?page=quilombo-lab-projetos');
+                    printf(
+                        '<ul class="subsubsub"><li><a href="%s"%s>%s <span class="count">(%d)</span></a> |</li> <li><a href="%s"%s>%s <span class="count">(%d)</span></a></li></ul><br class="clear">',
+                        esc_url($list_url), $only_mine ? '' : ' class="current" aria-current="page"', esc_html__('Todos', 'quilombo-lab'), count($all_projects),
+                        esc_url($list_url . '&mostrar=meus'), $only_mine ? ' class="current" aria-current="page"' : '', esc_html__('Meus projetos', 'quilombo-lab'), count($my_projects)
+                    );
                 } else {
                     $projects = $user_projects;
                 }
@@ -3745,7 +3755,7 @@ class QL_Admin {
             SELECT DISTINCT p.id, p.name, p.status, pm.role 
             FROM {$wpdb->prefix}ql_projects p
             LEFT JOIN {$wpdb->prefix}ql_project_members pm ON p.id = pm.project_id 
-            WHERE pm.user_id = %d OR p.owner_id = %d
+            WHERE (pm.user_id = %d OR (p.owner_id = %d AND COALESCE(p.moodle_course_id, 0) = 0))
             ORDER BY p.name
         ", $current_user_id, $current_user_id));
         
@@ -5006,7 +5016,7 @@ class QL_Admin {
     public function organization_dashboard_page() {
         ?>
         <div class="wrap">
-            <h1><?php _e('Dashboard da Organização', 'quilombo-lab'); ?></h1>
+            <h1><?php _e('Organização', 'quilombo-lab'); ?></h1>
             
             <div class="ql-organization-dashboard">
                 <div class="ql-dashboard-grid">
@@ -5131,6 +5141,8 @@ class QL_Admin {
                         </div>
                     </div>
                 </div>
+
+                <?php QL_Suite::get_instance()->render_apps(); ?>
 
                 <!-- Atividades Recentes -->
                 <div class="ql-recent-activities">

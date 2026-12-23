@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.5.1
+ * Version: 1.6.0
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.5.1'); // manter igual a Version no cabeçalho
+define('QL_PLUGIN_VERSION', '1.6.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
 define('QL_DB_VERSION', '1.2.1');
 
@@ -188,6 +188,7 @@ class QuilomboLaboratorio {
             // 'class-ql-sso.php' DESATIVADO: ajax_sso_login entregava sessão a visitantes sem
             // autenticação. Não reativar sem segredo compartilhado/assinatura entre os sistemas.
             'class-ql-admin.php',
+            'class-ql-suite.php',
             'class-ql-api.php',
             'class-ql-ajax.php',
             'class-ql-public.php',
@@ -270,6 +271,10 @@ class QuilomboLaboratorio {
         // Admin interface - apenas se existir
         if (is_admin() && class_exists('QL_Admin')) {
             QL_Admin::get_instance();
+        }
+        
+        if (is_admin() && class_exists('QL_Suite')) {
+            QL_Suite::get_instance();
         }
         
         // AJAX handlers - apenas se existir

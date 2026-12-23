@@ -1,6 +1,6 @@
 <?php
 /**
- * Template da página administrativa de Papéis Organizativos
+ * Tela Papéis, no menu Organização: o modelo, as pessoas e o quadro de cada projeto
  * 
  * @package QuilomboLab
  * @since 1.2.0
@@ -10,278 +10,168 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-$roles_system = QL_Organizational_Roles::get_instance();
+$project_roles = QL_Project_Roles::get_instance();
 $role_definitions = QL_Organizational_Roles::get_role_definitions();
-$all_users = get_users();
+$role_count = QL_Project_Roles::count_people_by_role();
+$is_admin = current_user_can('manage_options');
+$people = $project_roles->get_people(); // vazio para quem não administra nenhum projeto
+$show_board = $people && ($_GET['aba'] ?? '') === 'projetos';
+$page_url = admin_url('admin.php?page=' . QL_Project_Roles::PAGE);
+$total_people = $role_count['participante'];
 ?>
 
 <div class="wrap">
     <h1>
         <span class="dashicons dashicons-groups" style="color: #3498db;"></span>
-        Papéis Organizativos
+        <?php _e('Papéis', 'quilombo-lab'); ?>
     </h1>
     
+    <?php if ($people): ?>
+        <nav class="nav-tab-wrapper">
+            <a href="<?php echo esc_url($page_url); ?>" class="nav-tab <?php echo $show_board ? '' : 'nav-tab-active'; ?>"><?php _e('Por pessoa', 'quilombo-lab'); ?></a>
+            <a href="<?php echo esc_url($page_url . '&aba=projetos'); ?>" class="nav-tab <?php echo $show_board ? 'nav-tab-active' : ''; ?>"><?php _e('Por projeto', 'quilombo-lab'); ?></a>
+        </nav>
+    <?php endif; ?>
+    
+    <?php if ($show_board): ?>
+        <div style="margin-top:16px"><?php $project_roles->render_admin_page(); ?></div>
+    <?php else: ?>
     <div class="ql-organizational-roles-admin">
+        <?php if ($people): ?>
+            <?php echo $project_roles->take_notice(); ?>
+            
+            <!-- Pessoas e seus papéis -->
+            <div class="ql-users-roles">
+                <h2><?php _e('Pessoas e seus papéis', 'quilombo-lab'); ?></h2>
+                <?php echo QL_Project_Roles::get_push_note(); ?>
+                
+                <div class="ql-users-table-container">
+                    <table class="wp-list-table widefat fixed striped">
+                        <thead>
+                            <tr>
+                                <th scope="col"><?php _e('Pessoa', 'quilombo-lab'); ?></th>
+                                <th scope="col"><?php _e('Papéis globais', 'quilombo-lab'); ?></th>
+                                <th scope="col"><?php _e('Papéis nos projetos', 'quilombo-lab'); ?></th>
+                                <th scope="col"><?php _e('Ações', 'quilombo-lab'); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($people as $user_id => $person): ?>
+                                <tr>
+                                    <td>
+                                        <div class="ql-user-info">
+                                            <?php echo get_avatar($user_id, 32, '', '', ['class' => 'ql-user-avatar']); ?>
+                                            <div>
+                                                <strong><?php echo esc_html($person['user']->display_name); ?></strong>
+                                                <?php if ($is_admin): ?><br><small><?php echo esc_html($person['user']->user_email); ?></small><?php endif; ?>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="ql-user-roles">
+                                            <?php if (!$person['global']): ?>
+                                                <span class="ql-no-roles"><?php _e('Nenhum papel global', 'quilombo-lab'); ?></span>
+                                            <?php endif; ?>
+                                            <?php foreach ($person['global'] as $role_key): $role = $role_definitions[$role_key]; ?>
+                                                <span class="ql-role-badge" style="background-color: <?php echo esc_attr($role['color']); ?>">
+                                                    <span class="dashicons <?php echo esc_attr($role['icon']); ?>"></span>
+                                                    <?php echo esc_html($role['label']); ?>
+                                                </span>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="ql-user-roles">
+                                            <?php if (!$person['projects']): ?>
+                                                <span class="ql-no-roles"><?php _e('Só participante', 'quilombo-lab'); ?></span>
+                                            <?php endif; ?>
+                                            <?php foreach ($person['projects'] as [$project_name, $role_key]): $role = $role_definitions[$role_key]; ?>
+                                                <span class="ql-role-badge ql-specific-role" style="border-color: <?php echo esc_attr($role['color']); ?>">
+                                                    <span class="dashicons <?php echo esc_attr($role['icon']); ?>"></span>
+                                                    <?php echo esc_html($role['label']); ?>
+                                                    <small>(<?php echo esc_html($project_name); ?>)</small>
+                                                </span>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <button type="button" class="button button-small ql-manage-user-roles" data-user-id="<?php echo (int) $user_id; ?>">
+                                            <?php _e('Gerenciar papéis', 'quilombo-lab'); ?>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        <?php endif; ?>
         
-        <!-- Resumo dos Papéis -->
+        <!-- Modelo organizativo -->
         <div class="ql-roles-overview">
-            <h2>Modelo Organizativo - 6 Papéis Básicos</h2>
+            <h2><?php printf(__('Modelo organizativo: %d papéis', 'quilombo-lab'), count($role_definitions)); ?></h2>
             <div class="ql-roles-grid">
                 <?php foreach ($role_definitions as $role_key => $role_data): ?>
-                    <div class="ql-role-card" style="border-left: 4px solid <?php echo $role_data['color']; ?>">
+                    <div class="ql-role-card" style="border-left: 4px solid <?php echo esc_attr($role_data['color']); ?>">
                         <div class="ql-role-header">
-                            <span class="dashicons <?php echo $role_data['icon']; ?>" style="color: <?php echo $role_data['color']; ?>"></span>
-                            <h3><?php echo $role_data['label']; ?></h3>
+                            <span class="dashicons <?php echo esc_attr($role_data['icon']); ?>" style="color: <?php echo esc_attr($role_data['color']); ?>"></span>
+                            <h3><?php echo esc_html($role_data['label']); ?></h3>
                             <?php if (isset($role_data['hierarchy_level'])): ?>
-                                <span class="ql-hierarchy-badge">Nível <?php echo $role_data['hierarchy_level']; ?></span>
+                                <span class="ql-hierarchy-badge"><?php printf(__('Nível %d', 'quilombo-lab'), $role_data['hierarchy_level']); ?></span>
                             <?php endif; ?>
                         </div>
                         
-                        <p class="ql-role-description"><?php echo $role_data['description']; ?></p>
+                        <p class="ql-role-description"><?php echo esc_html($role_data['description']); ?></p>
                         
                         <div class="ql-role-details">
-                            <strong>Tarefas:</strong> <?php echo implode(', ', $role_data['tasks']); ?><br>
-                            <strong>Ações:</strong> <?php echo implode(', ', array_slice($role_data['actions'], 0, 4)); ?>
-                            <?php if (count($role_data['actions']) > 4): ?>
-                                <span class="ql-more-actions">... (+<?php echo count($role_data['actions']) - 4; ?> mais)</span>
-                            <?php endif; ?>
+                            <strong><?php _e('Tarefas:', 'quilombo-lab'); ?></strong> <?php echo esc_html(implode(', ', $role_data['tasks'])); ?><br>
+                            <strong><?php _e('Ações:', 'quilombo-lab'); ?></strong> <?php echo esc_html(implode(', ', $role_data['actions'])); ?>
                         </div>
                         
-                        <?php if (isset($role_data['requires_admin_permission'])): ?>
+                        <?php if (!empty($role_data['requires_admin_permission'])): ?>
                             <div class="ql-admin-required">
                                 <span class="dashicons dashicons-lock"></span>
-                                Requer permissão administrativa
+                                <?php _e('Atribuído por um administrador', 'quilombo-lab'); ?>
                             </div>
                         <?php endif; ?>
-                        
-                        <div class="ql-role-stats">
-                            <?php 
-                            $users_with_role = $roles_system->get_users_with_role($role_key);
-                            $count = count($users_with_role);
-                            ?>
-                            <strong><?php echo $count; ?></strong> 
-                            <?php echo $count == 1 ? 'pessoa com este papel' : 'pessoas com este papel'; ?>
-                        </div>
                     </div>
                 <?php endforeach; ?>
-            </div>
-        </div>
-        
-        <!-- Informação sobre Atribuição de Papéis -->
-        <div class="ql-role-assignment-info">
-            <h2>Atribuição de Papéis Organizativos</h2>
-            
-            <div class="ql-moodle-integration-notice">
-                <div class="notice notice-info inline">
-                    <p>
-                        <strong>Conforme Modelo Organizativo:</strong> 
-                        Os papéis são atribuídos no <strong>Moodle</strong> e mapeados automaticamente para o sistema QL.
-                    </p>
-                    <p>
-                        Para atribuir papéis organizativos:
-                    </p>
-                    <ol>
-                        <li><strong>No Moodle, abra a trilha</strong> (papéis do projeto; na página inicial, os do Projeto do Coletivo) <strong>ou a Administração do site, em Atribuir papéis globais</strong> (papéis do WordPress, que valem também no Projeto do Coletivo)</li>
-                        <li><strong>Atribua o papel desejado ao usuário</strong> (Ex: Guia, Orientação, etc.)</li>
-                        <li><strong>O sistema QL sincronizará automaticamente</strong> os papéis do Moodle</li>
-                    </ol>
-                </div>
-                
-                <?php if (current_user_can('manage_options')): ?>
-                    <div class="ql-admin-only-assignment">
-                        <h3>Atribuição Manual (Apenas Administradores)</h3>
-                        <p>Como administrador, você pode atribuir papéis globais aqui. Eles são gravados no Moodle e só valem se ele aceitar.</p>
-                        
-                        <button type="button" id="ql-show-manual-assignment" class="button button-secondary">
-                            Mostrar Formulário Manual
-                        </button>
-                        
-                        <div id="ql-manual-assignment-form" style="display: none; margin-top: 15px;">
-                            <form method="post" action="">
-                                <?php wp_nonce_field('ql_assign_role'); ?>
-                                
-                                <table class="form-table">
-                                    <tr>
-                                        <th scope="row">
-                                            <label for="user_id">Usuário</label>
-                                        </th>
-                                        <td>
-                                            <select name="user_id" id="user_id" required class="regular-text">
-                                                <option value="">Selecionar usuário...</option>
-                                                <?php foreach ($all_users as $user): ?>
-                                                    <option value="<?php echo $user->ID; ?>">
-                                                        <?php echo $user->display_name; ?> (<?php echo $user->user_email; ?>)
-                                                    </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </td>
-                                    </tr>
-                                    
-                                    <tr>
-                                        <th scope="row">
-                                            <label for="role_key">Papel Global</label>
-                                        </th>
-                                        <td>
-                                            <select name="role_key" id="role_key" required class="regular-text">
-                                                <option value="">Selecionar papel...</option>
-                                                <?php foreach ($role_definitions as $key => $data): ?>
-                                                    <option value="<?php echo $key; ?>">
-                                                        <?php echo $data['label']; ?> - <?php echo $data['description']; ?>
-                                                    </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                            <p class="description">
-                                                <strong>Atenção:</strong> Este formulário atribui apenas papéis <em>globais</em>, que valem no site e também no Projeto do Coletivo. 
-                                                Para os papéis de um projeto, use Pessoas e papéis.
-                                            </p>
-                                        </td>
-                                    </tr>
-                                    
-                                    <input type="hidden" name="context_type" value="global">
-                                    <input type="hidden" name="context_id" value="">
-                                </table>
-                                
-                                <p class="submit">
-                                    <input type="submit" name="assign_role" class="button-primary" value="Atribuir Papel Global">
-                                    <button type="button" id="ql-hide-manual-assignment" class="button button-secondary">
-                                        Cancelar
-                                    </button>
-                                </p>
-                            </form>
-                        </div>
-                    </div>
-                <?php else: ?>
-                    <div class="notice notice-warning inline">
-                        <p>
-                            <strong>Permissões limitadas:</strong> 
-                            Apenas administradores podem atribuir papéis globais diretamente. 
-                            Use o Moodle para atribuir papéis em projetos específicos.
-                        </p>
-                    </div>
-                <?php endif; ?>
-            </div>
-        </div>
-        
-        <!-- Lista de Usuários e seus Papéis -->
-        <div class="ql-users-roles">
-            <h2>Usuários e seus Papéis Organizativos</h2>
-            
-            <div class="ql-users-table-container">
-                <table class="wp-list-table widefat fixed striped">
-                    <thead>
-                        <tr>
-                            <th scope="col">Usuário</th>
-                            <th scope="col">Papéis Globais</th>
-                            <th scope="col">Papéis Específicos</th>
-                            <th scope="col">Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($all_users as $user): 
-                            $global_roles = $roles_system->get_user_roles($user->ID, 'global');
-                            $specific_roles = $roles_system->get_user_roles($user->ID);
-                            $specific_roles = array_filter($specific_roles, function($r) { return $r->context_type !== 'global'; });
-                        ?>
-                            <tr>
-                                <td>
-                                    <div class="ql-user-info">
-                                        <?php echo get_avatar($user->ID, 32, '', '', ['class' => 'ql-user-avatar']); ?>
-                                        <div>
-                                            <strong><?php echo $user->display_name; ?></strong><br>
-                                            <small><?php echo $user->user_email; ?></small>
-                                        </div>
-                                    </div>
-                                </td>
-                                
-                                <td>
-                                    <div class="ql-user-roles">
-                                        <?php if (empty($global_roles)): ?>
-                                            <span class="ql-no-roles">Nenhum papel global</span>
-                                        <?php else: ?>
-                                            <?php foreach ($global_roles as $role): 
-                                                $role_def = $role_definitions[$role->role_key];
-                                            ?>
-                                                <span class="ql-role-badge" style="background-color: <?php echo $role_def['color']; ?>">
-                                                    <span class="dashicons <?php echo $role_def['icon']; ?>"></span>
-                                                    <?php echo $role_def['label']; ?>
-                                                </span>
-                                            <?php endforeach; ?>
-                                        <?php endif; ?>
-                                    </div>
-                                </td>
-                                
-                                <td>
-                                    <div class="ql-user-roles">
-                                        <?php if (empty($specific_roles)): ?>
-                                            <span class="ql-no-roles">Nenhum papel específico</span>
-                                        <?php else: ?>
-                                            <?php foreach ($specific_roles as $role): 
-                                                $role_def = $role_definitions[$role->role_key];
-                                            ?>
-                                                <span class="ql-role-badge ql-specific-role" style="border-color: <?php echo $role_def['color']; ?>">
-                                                    <span class="dashicons <?php echo $role_def['icon']; ?>"></span>
-                                                    <?php echo $role_def['label']; ?>
-                                                    <small>(<?php echo $role->context_type; ?> <?php echo $role->context_id; ?>)</small>
-                                                </span>
-                                            <?php endforeach; ?>
-                                        <?php endif; ?>
-                                    </div>
-                                </td>
-                                
-                                <td>
-                                    <button type="button" class="button button-small ql-manage-user-roles" 
-                                            data-user-id="<?php echo $user->ID; ?>">
-                                        Gerenciar Papéis
-                                    </button>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
             </div>
         </div>
         
         <!-- Estatísticas -->
         <div class="ql-roles-statistics">
-            <h2>Estatísticas Organizativas</h2>
+            <h2><?php _e('Quantas pessoas têm cada papel', 'quilombo-lab'); ?></h2>
+            <p class="description"><?php _e('No site inteiro ou em algum projeto.', 'quilombo-lab'); ?></p>
             
             <div class="ql-stats-grid">
-                <div class="ql-stat-card">
-                    <h3>Total de Usuários</h3>
-                    <div class="ql-stat-number"><?php echo count($all_users); ?></div>
-                </div>
-                
-                <?php foreach ($role_definitions as $role_key => $role_data): 
-                    $count = count($roles_system->get_users_with_role($role_key));
-                ?>
-                    <div class="ql-stat-card" style="border-top: 3px solid <?php echo $role_data['color']; ?>">
-                        <h3><?php echo $role_data['label']; ?></h3>
-                        <div class="ql-stat-number"><?php echo $count; ?></div>
+                <?php foreach ($role_definitions as $role_key => $role_data): ?>
+                    <div class="ql-stat-card" style="border-top: 3px solid <?php echo esc_attr($role_data['color']); ?>">
+                        <h3><?php echo esc_html($role_data['label']); ?></h3>
+                        <div class="ql-stat-number"><?php echo (int) $role_count[$role_key]; ?></div>
                         <div class="ql-stat-percentage">
-                            <?php echo count($all_users) > 0 ? round(($count / count($all_users)) * 100, 1) : 0; ?>% dos usuários
+                            <?php printf(__('%s%% das pessoas', 'quilombo-lab'), number_format_i18n($total_people ? 100 * $role_count[$role_key] / $total_people : 0)); ?>
                         </div>
                     </div>
                 <?php endforeach; ?>
             </div>
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
-<!-- Modal para Gerenciar Papéis do Usuário -->
-<div id="ql-user-roles-modal" class="ql-modal" style="display: none;">
+<?php if ($people && !$show_board): ?>
+<!-- Janela de papéis de uma pessoa -->
+<div id="ql-user-roles-modal" class="ql-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="ql-user-roles-title">
     <div class="ql-modal-content">
         <div class="ql-modal-header">
-            <h2>Gerenciar Papéis do Usuário</h2>
-            <span class="ql-modal-close">&times;</span>
+            <h2 id="ql-user-roles-title"></h2>
+            <button type="button" class="ql-modal-close button-link" aria-label="<?php esc_attr_e('Fechar', 'quilombo-lab'); ?>">&times;</button>
         </div>
-        
-        <div class="ql-modal-body">
-            <div id="ql-user-roles-content">
-                <!-- Conteúdo carregado via AJAX -->
-            </div>
-        </div>
+        <div class="ql-modal-body" id="ql-user-roles-content"></div>
     </div>
 </div>
+<?php endif; ?>
 
 <style>
 .ql-organizational-roles-admin {
@@ -443,7 +333,7 @@ $all_users = get_users();
     padding: 0;
     border-radius: 8px;
     width: 90%;
-    max-width: 800px;
+    max-width: 1100px;
     max-height: 80vh;
     overflow: hidden;
 }
@@ -474,25 +364,6 @@ $all_users = get_users();
     overflow-y: auto;
 }
 
-.ql-moodle-integration-notice {
-    background: #fff;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    padding: 20px;
-    margin: 20px 0;
-}
-
-.ql-admin-only-assignment {
-    border-top: 1px solid #ddd;
-    padding-top: 20px;
-    margin-top: 20px;
-}
-
-.ql-role-assignment-info h3 {
-    color: #333;
-    margin-bottom: 10px;
-}
-
 @media (max-width: 768px) {
     .ql-roles-grid {
         grid-template-columns: 1fr;
@@ -504,53 +375,54 @@ $all_users = get_users();
 }
 </style>
 
+<?php if ($people && !$show_board): ?>
 <script>
-jQuery(document).ready(function($) {
-    // Gerenciar papéis do usuário
+jQuery(function($) {
+    var nonce = <?php echo wp_json_encode(wp_create_nonce('ql_user_roles')); ?>;
+    var failed = <?php echo wp_json_encode(__('Não foi possível concluir. Recarregue a página e tente de novo.', 'quilombo-lab')); ?>;
+    var $modal = $('#ql-user-roles-modal'), $content = $('#ql-user-roles-content'), $title = $('#ql-user-roles-title');
+    var opener = null;
+    
+    function close() {
+        $modal.hide();
+        if (opener) { opener.focus(); }
+    }
+    
     $('.ql-manage-user-roles').on('click', function() {
+        opener = this;
         var userId = $(this).data('user-id');
+        $title.text(<?php echo wp_json_encode(__('Carregando…', 'quilombo-lab')); ?>);
+        $content.empty();
+        $modal.data('user-id', userId).show();
+        $modal.find('.ql-modal-close').trigger('focus');
         
-        $('#ql-user-roles-modal').show();
-        $('#ql-user-roles-content').html('<div class="ql-loading">Carregando...</div>');
-        
-        $.post(ajaxurl, {
-            action: 'ql_get_user_roles',
-            user_id: userId,
-            nonce: ql_admin.nonce
-        }, function(response) {
-            if (response.success) {
-                // Renderizar interface de gestão de papéis
-                // TODO: Implementar interface detalhada
-                $('#ql-user-roles-content').html('<p>Interface de gestão em desenvolvimento...</p>');
-            } else {
-                $('#ql-user-roles-content').html('<p class="error">Erro ao carregar papéis.</p>');
-            }
+        $.post(ajaxurl, {action: 'ql_user_roles_form', user_id: userId, nonce: nonce}).done(function(response) {
+            if ($modal.data('user-id') !== userId) { return; }
+            $title.text(response.data.title);
+            $content.html(response.data.html);
+        }).fail(function() {
+            $title.text('');
+            $content.text(failed);
         });
     });
     
-    // Fechar modal
-    $('.ql-modal-close, .ql-modal').on('click', function(e) {
-        if (e.target === this) {
-            $('.ql-modal').hide();
-        }
+    $content.on('submit', '.ql-user-roles-form', function(e) {
+        e.preventDefault();
+        var $form = $(this), $button = $form.find('[type=submit]').prop('disabled', true);
+        $.post(ajaxurl, $form.serialize() + '&' + $.param({action: 'ql_save_user_roles', nonce: nonce})).done(function() {
+            window.location.reload();
+        }).fail(function() {
+            $button.prop('disabled', false);
+            $form.find('.ql-user-roles-status').text(failed);
+        });
     });
     
-    // Escape key para fechar modal
+    $modal.on('click', function(e) {
+        if (e.target === this || $(e.target).is('.ql-modal-close')) { close(); }
+    });
     $(document).on('keydown', function(e) {
-        if (e.keyCode === 27) {
-            $('.ql-modal').hide();
-        }
-    });
-    
-    // Mostrar/ocultar formulário manual
-    $('#ql-show-manual-assignment').on('click', function() {
-        $('#ql-manual-assignment-form').show();
-        $(this).hide();
-    });
-    
-    $('#ql-hide-manual-assignment').on('click', function() {
-        $('#ql-manual-assignment-form').hide();
-        $('#ql-show-manual-assignment').show();
+        if (e.key === 'Escape' && $modal.is(':visible')) { close(); }
     });
 });
 </script>
+<?php endif; ?>
