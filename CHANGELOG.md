@@ -5,7 +5,7 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
-## [Não lançado]
+## [1.6.0] - 2026-12-23
 
 ### Adicionado
 - Menu único **Organização** para a suíte: Laboratório, Gestão Coletiva e Envolvimento. As telas de cada plugin ficam em abas no alto da página, com os mesmos endereços e permissões. Sem o Laboratório ativo, os outros dois voltam a ter menus próprios

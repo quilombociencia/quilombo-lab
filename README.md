@@ -2,7 +2,7 @@
 
 Plugin WordPress para gestão de projetos colaborativos com integração Moodle e sistema de trilhas de aprendizagem.
 
-## Versão Atual: 1.5.1
+## Versão Atual: 1.6.0
 
 ## Descrição
 
