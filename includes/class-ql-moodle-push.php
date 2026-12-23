@@ -262,7 +262,10 @@ class QL_Moodle_Push {
      * Onde o papel vale, para as mensagens
      */
     public static function get_place($course_id) {
-        return $course_id ? sprintf(__('na trilha %d', 'quilombo-lab'), $course_id) : __('no Moodle inteiro', 'quilombo-lab');
+        if (!$course_id) {
+            return __('no Moodle inteiro', 'quilombo-lab');
+        }
+        return (int) $course_id === 1 ? __('na trilha do site', 'quilombo-lab') : sprintf(__('na trilha %d', 'quilombo-lab'), $course_id);
     }
     
     private function role_params($role_id, $participant, $course_id) {

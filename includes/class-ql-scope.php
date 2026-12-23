@@ -42,20 +42,19 @@ class QL_Scope {
     /**
      * Papéis que a pessoa exerce no projeto: os atribuídos nele e os que exerce por
      * participar de um círculo ou núcleo responsável por ele.
-     * Papel global vale no Projeto do Coletivo, e nos demais só por essa instância.
+     * Papel global vale também no Projeto do Coletivo, e nos demais só por essa instância.
      */
     public static function get_roles($user_id, $project_id) {
         global $wpdb;
         
-        [$context_type, $context_id] = QL_Organizational_Roles::normalize_context('project', $project_id);
         $now = current_time('mysql');
         $roles = "{$wpdb->prefix}ql_user_organizational_roles";
         
         $assigned = $wpdb->get_col($wpdb->prepare(
             "SELECT role_key FROM {$roles}
              WHERE user_id = %d AND is_active = 1 AND (expires_at IS NULL OR expires_at > %s)
-             AND context_type = %s AND COALESCE(context_id, 0) = %d",
-            $user_id, $now, $context_type, (int) $context_id
+             AND ((context_type = 'project' AND context_id = %d) OR (context_type = 'global' AND %d = 1))",
+            $user_id, $now, $project_id, (int) QL_Public::is_collective_project($project_id)
         ));
         
         $through_instances = $wpdb->get_col($wpdb->prepare(

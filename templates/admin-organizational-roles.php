@@ -81,7 +81,7 @@ $all_users = get_users();
                         Para atribuir papéis organizativos:
                     </p>
                     <ol>
-                        <li><strong>No Moodle, abra a trilha</strong> (papéis do projeto) <strong>ou a Administração do site, em Atribuir papéis globais</strong> (papéis do coletivo e do WordPress)</li>
+                        <li><strong>No Moodle, abra a trilha</strong> (papéis do projeto; na página inicial, os do Projeto do Coletivo) <strong>ou a Administração do site, em Atribuir papéis globais</strong> (papéis do WordPress, que valem também no Projeto do Coletivo)</li>
                         <li><strong>Atribua o papel desejado ao usuário</strong> (Ex: Guia, Orientação, etc.)</li>
                         <li><strong>O sistema QL sincronizará automaticamente</strong> os papéis do Moodle</li>
                     </ol>
@@ -131,7 +131,7 @@ $all_users = get_users();
                                                 <?php endforeach; ?>
                                             </select>
                                             <p class="description">
-                                                <strong>Atenção:</strong> Este formulário atribui apenas papéis <em>globais</em>, que são os do Projeto do Coletivo. 
+                                                <strong>Atenção:</strong> Este formulário atribui apenas papéis <em>globais</em>, que valem no site e também no Projeto do Coletivo. 
                                                 Para os papéis de um projeto, use Pessoas e papéis.
                                             </p>
                                         </td>

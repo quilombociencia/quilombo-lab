@@ -10,11 +10,11 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 ### Adicionado
 - O formulário do projeto mostra o limite para doações anônimas e, quando o limite é por projeto, permite alterá-lo
 - Tarefas têm custo. Com a opção "Auto-criar Lançamentos", a tarefa concluída vira despesa prevista no fundo, lançada por quem tem papel para isso e efetivada por outra pessoa
-- Permissões por escopo (`QL_Scope`): os papéis do projeto decidem o que cada pessoa pode no fundo correspondente da Gestão Coletiva, sem gravar permissão na conta. Orientação, Documentação e Gestão lançam despesas e administram; Gestão efetiva. Papel global vale no fundo do coletivo e, nos demais, por um círculo ou núcleo responsável
+- Permissões por escopo (`QL_Scope`): os papéis do projeto decidem o que cada pessoa pode no fundo correspondente da Gestão Coletiva, sem gravar permissão na conta. Orientação, Documentação e Gestão lançam despesas e administram; Gestão efetiva. Papel global vale também no fundo do coletivo e, nos demais, por um círculo ou núcleo responsável
 - Cada projeto tem um fundo na Gestão Coletiva, criado e atualizado pelo Laboratório. Projeto em formação ou inativo deixa o fundo em rascunho
 - O sincronizador antigo que criava projetos a partir dos fundos foi desligado: duplicava os projetos
 - Quadro "Pessoas e papéis" em cada projeto, no painel e na página do projeto, com os 7 papéis do Modelo Organizativo. Os papéis se somam e podem ter prazo
-- O Moodle inteiro é a trilha do coletivo: a atribuição global de papel no Moodle determina os papéis globais do WordPress e os do Projeto do Coletivo. Dar um deles no WordPress é atribuí-lo no Moodle, e só vale se ele aceitar. Toda pessoa cadastrada é participante
+- A página inicial do Moodle (curso 1) é a trilha do Projeto do Coletivo: os papéis dados nela valem só nesse projeto e no fundo dele, nos dois sentidos, como nas outras trilhas. A atribuição global é outra coisa: determina os papéis globais do WordPress, que valem também no Projeto do Coletivo. Dar um papel global no WordPress é atribuí-lo no Moodle, e só vale se ele aceitar. Toda pessoa cadastrada é participante
 - Cada projeto com trilha tem uma categoria de posts, e quem está inscrito na trilha é autor nela: escreve, publica e edita os próprios posts só nessa categoria. A página do projeto mostra as publicações
 - Guias atribuem papéis no próprio projeto; Orientação, Documentação e Gestão exigem um administrador
 - Ao ser ativado ou atualizado, o plugin instala o complemento em um Moodle do mesmo servidor e prepara serviço, funções e token. Funciona com o Moodle configurado como `mysqli` ou `mariadb`
@@ -27,7 +27,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 - Os 7 papéis aparecem entre os papéis do WordPress: Participante com as permissões de Assinante e os demais, de Autor
 
 ### Alterado
-- Papel em um projeto dá permissão só nele; no site valem os papéis do coletivo, que são os globais
+- Papel em um projeto dá permissão só nele; no site valem os papéis globais
 - Guia corresponde a professor com edição no Moodle; professor sem edição também é reconhecido como Guia
 - No Projeto do Coletivo, a permissão vem dos papéis no projeto, e não mais da função no WordPress
 - Conta suspensa no Moodle fica inativa no WordPress

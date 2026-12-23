@@ -9,8 +9,8 @@ if (!defined('ABSPATH')) {
  *
  * Os papéis se somam (Participante + outros) e valem só no projeto. O quadro aparece no painel e na página
  * do projeto. Administradores atribuem todos; Guias, os do próprio projeto que não exigem um administrador.
- * No Projeto do Coletivo, toda pessoa cadastrada é participante, e os papéis são os atribuídos no Moodle inteiro.
- * Eles valem em todos os projetos.
+ * No Projeto do Coletivo, ligado à trilha do site (página inicial do Moodle), toda pessoa cadastrada é participante.
+ * Os papéis globais são outra atribuição: valem nele também e, no Laboratório, em todos os projetos.
  */
 class QL_Project_Roles {
     
@@ -75,7 +75,7 @@ class QL_Project_Roles {
         global $wpdb;
         
         $active = [];
-        $context = QL_Organizational_Roles::get_context_sql(...QL_Organizational_Roles::normalize_context('project', $project_id));
+        $context = QL_Organizational_Roles::get_context_sql('project', $project_id);
         foreach ($wpdb->get_results(
             "SELECT user_id, role_key, expires_at FROM {$wpdb->prefix}ql_user_organizational_roles
              WHERE {$context} AND is_active = 1"
@@ -83,6 +83,23 @@ class QL_Project_Roles {
             $active[(int) $row->user_id][$row->role_key] = $row->expires_at;
         }
         return $active;
+    }
+    
+    /**
+     * No Projeto do Coletivo, papéis globais das pessoas: [ID da pessoa => [papel => true]]
+     */
+    private function get_global_roles($project_id) {
+        global $wpdb;
+        
+        $global = [];
+        if (QL_Public::is_collective_project($project_id)) {
+            foreach ($wpdb->get_results(
+                "SELECT user_id, role_key FROM {$wpdb->prefix}ql_user_organizational_roles WHERE context_type = 'global' AND is_active = 1"
+            ) as $row) {
+                $global[(int) $row->user_id][$row->role_key] = true;
+            }
+        }
+        return $global;
     }
     
     private function get_members($project_id) {
@@ -120,7 +137,7 @@ class QL_Project_Roles {
     }
     
     /**
-     * Os papéis do coletivo valem em todos os projetos de que a pessoa participa
+     * Os papéis globais valem em todos os projetos de que a pessoa participa
      */
     public function on_global_role_changed($user_id, $role_key, $context_type) {
         global $wpdb;
@@ -137,7 +154,7 @@ class QL_Project_Roles {
     public function on_member_added($user_id, $project_id, $role = 'member') {
         $roles = QL_Organizational_Roles::get_instance();
         if (QL_Public::is_collective_project($project_id)) {
-            // Os papéis do coletivo vêm só da atribuição global no Moodle
+            // Toda pessoa cadastrada entra aqui sozinha: os papéis se dão no quadro ou na trilha do site
         } elseif ($role === 'manager' && self::get_member_role($user_id, $project_id) === 'member') {
             $roles->assign_role_to_user($user_id, 'guia', 'project', $project_id);
         } elseif ($role === 'member' && $roles->user_has_role($user_id, 'guia', 'project', $project_id)) {
@@ -154,7 +171,7 @@ class QL_Project_Roles {
     public function on_member_removed($user_id, $project_id) {
         global $wpdb;
         if (QL_Public::is_collective_project($project_id)) {
-            return; // os papéis do coletivo não dependem do quadro
+            return; // toda pessoa cadastrada participa: ninguém sai do coletivo
         }
         $wpdb->update(
             $wpdb->prefix . 'ql_user_organizational_roles',
@@ -213,9 +230,11 @@ class QL_Project_Roles {
         $members = $this->get_members($project_id);
         $names = array_column($members, 'display_name', 'ID');
         $people = ['participante' => $names];
-        foreach (array_intersect_key($this->get_active_roles($project_id), $names) as $user_id => $roles) {
-            foreach (array_keys($roles) as $role) {
-                $people[$role][$user_id] = $names[$user_id];
+        foreach ([$this->get_active_roles($project_id), $this->get_global_roles($project_id)] as $active) {
+            foreach (array_intersect_key($active, $names) as $user_id => $roles) {
+                foreach (array_keys($roles) as $role) {
+                    $people[$role][$user_id] = $names[$user_id];
+                }
             }
         }
         
@@ -233,6 +252,7 @@ class QL_Project_Roles {
         $editable = $this->get_editable_roles($project_id);
         $active = $this->get_active_roles($project_id);
         $is_collective = QL_Public::is_collective_project($project_id);
+        $global = $this->get_global_roles($project_id);
         $notice = get_transient('ql_project_roles_' . get_current_user_id());
         
         ob_start();
@@ -269,6 +289,9 @@ class QL_Project_Roles {
                                 <?php elseif ($has && $roles[$key]): ?>
                                     <small><?php echo esc_html(mysql2date('d/m/Y', $roles[$key])); ?></small>
                                 <?php endif; ?>
+                                <?php if (!empty($global[$member->ID][$key])): ?>
+                                    <small><strong><?php _e('Tem como papel global', 'quilombo-lab'); ?></strong></small>
+                                <?php endif; ?>
                             </td>
                         <?php endforeach; ?>
                         <?php if (!$is_collective): ?>
@@ -280,7 +303,7 @@ class QL_Project_Roles {
             </table>
             </div>
             <?php if ($is_collective): ?>
-                <p class="description"><?php _e('Projeto do Coletivo: toda pessoa cadastrada é participante. Os demais papéis são os atribuídos no Moodle inteiro. Alterar aqui é alterar no Moodle.', 'quilombo-lab'); ?></p>
+                <p class="description"><?php _e('Projeto do Coletivo: toda pessoa cadastrada é participante. Os papéis marcados aqui são os da trilha do site (página inicial do Moodle) e valem só neste projeto. Os globais também valem aqui, e se alteram em Usuários ou no Moodle, em Atribuir papéis globais.', 'quilombo-lab'); ?></p>
             <?php else: ?>
                 <p><label><?php _e('Adicionar pessoa pelo e-mail do cadastro', 'quilombo-lab'); ?> <input type="email" name="add_email"></label></p>
                 <p class="description"><?php _e('Retirar uma pessoa suspende a inscrição dela na trilha, mantendo as notas.', 'quilombo-lab'); ?></p>
@@ -319,7 +342,6 @@ class QL_Project_Roles {
         $active = $this->get_active_roles($project_id);
         $removed = $is_collective ? [] : array_map('absint', (array) ($data['remove'] ?? []));
         $table = $wpdb->prefix . 'ql_user_organizational_roles';
-        [$context_type, $context_id] = QL_Organizational_Roles::normalize_context('project', $project_id);
         
         $failed = false;
         foreach ($this->get_members($project_id) as $member) {
@@ -352,7 +374,7 @@ class QL_Project_Roles {
                     $until = preg_match('/^\d{4}-\d{2}-\d{2}$/', $until) ? $until . ' 23:59:59' : null;
                     if ($until !== ($active[$user_id][$key] ?? null)) {
                         $wpdb->update($table, ['expires_at' => $until],
-                            ['user_id' => $user_id, 'role_key' => $key, 'context_type' => $context_type, 'context_id' => $context_id, 'is_active' => 1]);
+                            ['user_id' => $user_id, 'role_key' => $key, 'context_type' => 'project', 'context_id' => $project_id, 'is_active' => 1]);
                     }
                 }
             }
@@ -372,10 +394,7 @@ class QL_Project_Roles {
             }
         }
         if ($failed) {
-            $key = 'ql_global_role_error_' . get_current_user_id();
-            $reason = get_transient($key);
-            delete_transient($key);
-            return $reason ?: __('Alguns papéis não foram salvos.', 'quilombo-lab');
+            return __('Alguns papéis não foram salvos.', 'quilombo-lab');
         }
         return __('Papéis salvos.', 'quilombo-lab');
     }

@@ -2446,11 +2446,11 @@ class QL_Moodle_Integration {
             $enrolled += $this->enrol_new_members($project_id, $course_id, $enrolled_moodle_ids);
         }
         
+        // Papel global e papel na trilha do site são atribuições diferentes no Moodle, e aqui também
         if ($is_collective) {
-            $result['roles'] = $this->copy_global_roles($enrolled);
-        } else {
-            $result['roles'] = $this->sync_participant_roles($course_id, $project_id, $enrolled, $complete);
+            $this->copy_global_roles($enrolled);
         }
+        $result['roles'] = $this->sync_participant_roles($course_id, $project_id, $enrolled, $complete);
         
         // A permissão no projeto vem dos papéis organizativos
         foreach (array_keys($enrolled) as $user_id) {
@@ -2465,8 +2465,8 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * O Moodle inteiro é a trilha do coletivo: suas atribuições globais determinam os papéis globais do WordPress
-     * e os do Projeto do Coletivo. Sem resposta do Moodle, nada muda.
+     * As atribuições globais do Moodle determinam os papéis globais do WordPress, que valem também no
+     * Projeto do Coletivo. Sem resposta do Moodle, nada muda.
      */
     private function copy_global_roles($people) {
         $push = QL_Moodle_Push::get_instance();
@@ -2476,8 +2476,8 @@ class QL_Moodle_Integration {
                 throw new Exception('Resposta inválida do Moodle');
             }
         } catch (Exception $e) {
-            $push->add_note(__('Os papéis do coletivo não foram lidos: conclua a instalação no Moodle', 'quilombo-lab'));
-            return [];
+            $push->add_note(__('Os papéis globais não foram lidos: conclua a instalação no Moodle', 'quilombo-lab'));
+            return;
         }
         
         $push->learn_role_ids([['roles' => $rows]]);
@@ -2499,9 +2499,8 @@ class QL_Moodle_Integration {
             }
         }
         
-        $result = QL_Organizational_Roles::get_instance()->copy_global_roles($roles);
+        QL_Organizational_Roles::get_instance()->copy_global_roles($roles);
         QL_Moodle_Roles::get_instance()->sync_all();
-        return $result;
     }
     
     /**
@@ -4110,8 +4109,8 @@ class QL_Moodle_Integration {
                             array_flip(self::ROLE_MAPPING_QL_TO_MOODLE) + self::EXTRA_MOODLE_ROLES,
                             fn($mapped) => $mapped === $ql_role
                         ));
-                        // Quem deixa de ser guia continua na trilha como estudante
-                        $add = $ql_role === 'guia' ? ['student'] : [];
+                        // Quem deixa de ser guia continua na trilha como estudante. Na do site não há inscrição a manter
+                        $add = $ql_role === 'guia' && $course_id > 1 ? ['student'] : [];
                         $roles = $push->change_roles($user, $participant, $course_id, $add, $shortnames);
                         if ($roles !== false) {
                             $participant['roles'] = $roles;

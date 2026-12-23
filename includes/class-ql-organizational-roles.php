@@ -169,7 +169,6 @@ class QL_Organizational_Roles {
     private function __construct() {
         add_action('init', [$this, 'init']);
         add_action('ql_install_tables', [$this, 'maybe_create_roles_table']);
-        add_action('ql_install_tables', [$this, 'retire_collective_roles'], 20);
         // Comentado: menu movido para QL_Admin sob menu Organização
         // add_action('admin_menu', [$this, 'add_admin_menu']);
         
@@ -266,23 +265,11 @@ class QL_Organizational_Roles {
     }
     
     /**
-     * O Moodle inteiro é a trilha do coletivo: a atribuição global feita nele determina os papéis globais do
-     * WordPress e os do Projeto do Coletivo. Aqui há um só registro, que é cópia do Moodle.
+     * Contexto como está gravado. Papel global é cópia da atribuição global do Moodle; o de um projeto, inclusive o do
+     * coletivo, é o da trilha dele.
      */
     public static function normalize_context($context_type, $context_id) {
-        if ($context_type === 'global' || ($context_type === 'project' && QL_Public::is_collective_project($context_id))) {
-            return ['global', null];
-        }
-        return [$context_type, $context_id === null ? null : (int) $context_id];
-    }
-    
-    /**
-     * Na atualização: papéis antes guardados no Projeto do Coletivo deixam de valer. Valem os globais do Moodle.
-     */
-    public function retire_collective_roles() {
-        global $wpdb;
-        $wpdb->query("UPDATE {$wpdb->prefix}ql_user_organizational_roles SET is_active = 0
-            WHERE context_type = 'project' AND context_id IN (SELECT id FROM {$wpdb->prefix}ql_projects WHERE is_coletivo = 1)");
+        return $context_type === 'global' ? ['global', null] : [$context_type, $context_id === null ? null : (int) $context_id];
     }
     
     /**
@@ -452,7 +439,7 @@ class QL_Organizational_Roles {
         $user = get_user_by('id', $user_id);
         if (!$user) return;
         
-        // O papel em um projeto vale só nele. No site valem os papéis globais, que são os do coletivo.
+        // O papel em um projeto vale só nele. No site valem os papéis globais.
         $active_roles = $wpdb->get_col($wpdb->prepare(
             "SELECT DISTINCT role_key FROM {$wpdb->prefix}ql_user_organizational_roles 
              WHERE user_id = %d AND is_active = 1 AND context_type = 'global'",
