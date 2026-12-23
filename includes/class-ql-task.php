@@ -74,24 +74,17 @@ class QL_Task {
             'creator_id' => get_current_user_id()
         ];
         
-        // Adicionar campos opcionais se existirem na tabela
-        if (!empty($data['board_id'])) {
-            $task_data['board_id'] = intval($data['board_id']);
+        foreach (['board_id', 'project_id', 'position'] as $field) {
+            if (isset($data[$field])) {
+                $task_data[$field] = intval($data[$field]);
+            }
         }
-        if (!empty($data['project_id'])) {
-            $task_data['project_id'] = intval($data['project_id']);
-        }
-        if (!empty($data['assignee_id'])) {
-            $task_data['assigned_user_id'] = intval($data['assignee_id']);
-        }
-        if (!empty($data['status'])) {
-            $task_data['status'] = sanitize_text_field($data['status']);
-        }
-        if (!empty($data['priority'])) {
-            $task_data['priority'] = sanitize_text_field($data['priority']);
-        }
-        if (isset($data['position'])) {
-            $task_data['position'] = intval($data['position']);
+        
+        // Campos vazios ficam com o padrão definido na tabela
+        foreach ($this->prepare_fields($data) as $field => $value) {
+            if ($value !== null && $value !== '') {
+                $task_data[$field] = $value;
+            }
         }
         
         $result = $wpdb->insert($this->table_name, $task_data);
@@ -106,6 +99,58 @@ class QL_Task {
         do_action('ql_task_created', $task_id, $task_data);
         
         return $task_id;
+    }
+    
+    /**
+     * Validar os campos editáveis e traduzir os nomes usados nos formulários para as colunas da tabela.
+     * Só devolve os campos presentes em $data; null limpa o campo.
+     */
+    private function prepare_fields($data) {
+        $aliases = [
+            'assignee_id' => 'assigned_user_id',
+            'time_estimated' => 'estimated_hours',
+            'score' => 'story_points'
+        ];
+        foreach ($aliases as $alias => $column) {
+            if (array_key_exists($alias, $data) && !array_key_exists($column, $data)) {
+                $data[$column] = $data[$alias];
+            }
+        }
+        
+        $sanitizers = [
+            'title' => 'sanitize_text_field',
+            'description' => 'wp_kses_post',
+            'status' => 'sanitize_key',
+            'priority' => 'sanitize_key',
+            'assigned_user_id' => 'absint',
+            'owner_id' => 'absint',
+            'start_date' => 'sanitize_text_field',
+            'due_date' => 'sanitize_text_field',
+            'estimated_hours' => 'floatval',
+            'actual_hours' => 'floatval',
+            'story_points' => 'intval',
+            'estimated_cost' => 'floatval',
+            'actual_cost' => 'floatval',
+            'color' => 'sanitize_hex_color',
+            'color_id' => 'sanitize_key',
+            'tags' => 'sanitize_text_field',
+            'reference' => 'sanitize_text_field'
+        ];
+        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'color'];
+        
+        $fields = [];
+        foreach ($sanitizers as $field => $sanitizer) {
+            if (!array_key_exists($field, $data)) {
+                continue;
+            }
+            if (in_array($field, $nullable, true) && empty($data[$field])) {
+                $fields[$field] = null;
+            } elseif ($data[$field] !== null) {
+                $fields[$field] = $sanitizer($data[$field]);
+            }
+        }
+        
+        return $fields;
     }
     
     /**
@@ -158,6 +203,9 @@ class QL_Task {
         if (!$task) {
             return null;
         }
+        
+        // Nome usado pelos formulários de tarefa
+        $task['assignee_id'] = $task['assigned_user_id'];
         
         // Funcionalidade de subtarefas temporariamente desabilitada
         $task['subtasks'] = [];
@@ -250,39 +298,8 @@ class QL_Task {
             return new WP_Error('insufficient_permissions', 'Sem permissão para editar esta tarefa');
         }
         
-        // Preparar dados para atualização
-        $update_data = [];
-        $old_values = [];
-        
-        $allowed_fields = [
-            'title', 'description', 'status', 'priority', // 'task_type', // Removido temporariamente
-            'assigned_user_id', 'owner_id', 'start_date', 'due_date',
-            'estimated_hours', 'actual_hours', 'story_points',
-            'estimated_cost', 'actual_cost', 'color', 'tags'
-        ];
-        
-        foreach ($allowed_fields as $field) {
-            if (isset($data[$field])) {
-                $old_values[$field] = $existing_task[$field] ?? null;
-                
-                switch ($field) {
-                    case 'title':
-                        $update_data[$field] = sanitize_text_field($data[$field]);
-                        break;
-                    case 'description':
-                        $update_data[$field] = wp_kses_post($data[$field]);
-                        break;
-                    case 'color':
-                        $update_data[$field] = sanitize_hex_color($data[$field]);
-                        break;
-                    case 'tags':
-                        $update_data[$field] = sanitize_text_field($data[$field]);
-                        break;
-                    default:
-                        $update_data[$field] = $data[$field];
-                }
-            }
-        }
+        $update_data = $this->prepare_fields($data);
+        $old_values = array_intersect_key($existing_task, $update_data);
         
         if (empty($update_data)) {
             return new WP_Error('no_data', 'Nenhum dado para atualizar');
@@ -418,7 +435,9 @@ class QL_Task {
             return new WP_Error('insufficient_permissions', 'Sem permissão para excluir esta tarefa');
         }
         
-        // Verificação de subtarefas temporariamente desabilitada
+        foreach (['ql_attachments', 'ql_task_activities'] as $table) {
+            $wpdb->delete($wpdb->prefix . $table, ['task_id' => $task_id], ['%d']);
+        }
         
         $result = $wpdb->delete($this->table_name, ['id' => $task_id], ['%d']);
         
@@ -451,69 +470,61 @@ class QL_Task {
     }
 
     /**
-     * Obter projetos do usuário
+     * Obter tarefas de um quadro
      */
-    public static function get_user_projects($user_id = null) {
-        if ($user_id === null) {
-            $user_id = get_current_user_id();
+    public function get_by_board($board_id) {
+        return $this->get_tasks_where('t.board_id = %d', [$board_id], 't.column_id ASC, t.position ASC');
+    }
+    
+    /**
+     * Obter tarefas atribuídas a um usuário
+     */
+    public function get_user_tasks($user_id) {
+        return $this->get_tasks_where('t.assigned_user_id = %d', [$user_id], 't.due_date IS NULL, t.due_date ASC');
+    }
+    
+    /**
+     * Buscar tarefas por título ou descrição.
+     * Não filtra por acesso: quem chama deve verificar o project_id de cada resultado.
+     */
+    public function search($search_term) {
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like($search_term) . '%';
+        
+        return $this->get_tasks_where('(t.title LIKE %s OR t.description LIKE %s)', [$like, $like], 't.updated_at DESC');
+    }
+    
+    private function get_tasks_where($where, $params, $order) {
+        global $wpdb;
+        
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT t.*, 
+                    u1.display_name as creator_name,
+                    u2.display_name as assigned_user_name
+             FROM {$this->table_name} t
+             LEFT JOIN {$wpdb->users} u1 ON t.creator_id = u1.ID
+             LEFT JOIN {$wpdb->users} u2 ON t.assigned_user_id = u2.ID
+             WHERE {$where}
+             ORDER BY {$order}",
+            $params
+        ), ARRAY_A) ?: [];
+    }
+    
+    /**
+     * Excluir as tarefas de um quadro, com seus anexos e atividades
+     */
+    public function delete_by_board($board_id) {
+        global $wpdb;
+        
+        foreach (['ql_attachments', 'ql_task_activities'] as $table) {
+            $wpdb->query($wpdb->prepare(
+                "DELETE x FROM {$wpdb->prefix}{$table} x
+                 JOIN {$this->table_name} t ON t.id = x.task_id
+                 WHERE t.board_id = %d",
+                $board_id
+            ));
         }
         
-        global $wpdb;
-        
-        // Buscar projetos onde o usuário é membro ou owner
-        $projects = $wpdb->get_results($wpdb->prepare(
-            "SELECT p.* FROM {$wpdb->prefix}ql_projects p 
-             LEFT JOIN {$wpdb->prefix}ql_project_members pm ON p.id = pm.project_id 
-             WHERE p.owner_id = %d OR pm.user_id = %d 
-             GROUP BY p.id 
-             ORDER BY p.updated_at DESC",
-            $user_id, $user_id
-        ));
-        
-        return $projects ?: [];
-    }
-
-    /**
-     * Criar projeto a partir de dados GC
-     */
-    public static function create_from_gc_project($gc_projeto_id, $projeto_data) {
-        // Esta função é chamada via integração
-        return QL_GC_Integration::get_instance()->on_gc_project_created($gc_projeto_id, $projeto_data);
-    }
-    
-    /**
-     * Sincronizar projeto com dados do GC
-     */
-    public static function sync_from_gc_project($ql_project_id, $projeto_data) {
-        global $wpdb;
-        
-        $update_data = [
-            'name' => $projeto_data['nome'],
-            'description' => $projeto_data['descricao'] ?? '',
-            'status' => self::map_gc_status_to_ql($projeto_data['status']),
-            'updated_at' => current_time('mysql')
-        ];
-        
-        $result = $wpdb->update(
-            $wpdb->prefix . 'ql_projects',
-            $update_data,
-            ['id' => $ql_project_id]
-        );
-        
-        return $result;
-    }
-    
-    /**
-     * Mapear status do GC para QL
-     */
-    private static function map_gc_status_to_ql($gc_status) {
-        $status_map = [
-            'ativo' => 'active',
-            'pausado' => 'on_hold',
-            'concluido' => 'completed',
-            'cancelado' => 'archived'
-        ];
-        
-        return $status_map[$gc_status] ?? 'active';
+        return $wpdb->delete($this->table_name, ['board_id' => $board_id], ['%d']) !== false;
     }
 }

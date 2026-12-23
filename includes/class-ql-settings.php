@@ -979,7 +979,7 @@ class QL_Settings {
      * AJAX: Testar conexão
      */
     public function ajax_test_connection() {
-        if (!wp_verify_nonce($_POST['nonce'], 'ql_test_connection')) {
+        if (!current_user_can('manage_options') || !wp_verify_nonce($_POST['nonce'] ?? '', 'ql_test_connection')) {
             wp_die('Unauthorized');
         }
         
@@ -1023,7 +1023,7 @@ class QL_Settings {
      * AJAX: Resetar configurações
      */
     public function ajax_reset_settings() {
-        if (!wp_verify_nonce($_POST['nonce'], 'ql_reset_settings')) {
+        if (!current_user_can('manage_options') || !wp_verify_nonce($_POST['nonce'] ?? '', 'ql_reset_settings')) {
             wp_die('Unauthorized');
         }
         

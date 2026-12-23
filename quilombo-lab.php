@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.1.1-production
+ * Version: 1.3.0
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,9 +23,9 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.0.4-fix-' . time());
+define('QL_PLUGIN_VERSION', '1.3.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.0.3');
+define('QL_DB_VERSION', '1.1.0');
 
 /**
  * Classe principal do plugin
@@ -108,9 +108,6 @@ class QuilomboLaboratorio {
         
         // Carregar idiomas com fallback para inglês
         $this->setup_textdomain();
-        
-        // Log de inicialização
-        error_log('Quilombo Laboratório: Plugin inicializado com sucesso');
     }
     
     /**
@@ -182,7 +179,8 @@ class QuilomboLaboratorio {
             'class-ql-team-formation.php',
             'class-ql-user-sync.php',
             'class-ql-unified-permissions.php',
-            'class-ql-sso.php',
+            // 'class-ql-sso.php' DESATIVADO: ajax_sso_login entregava sessão a visitantes sem
+            // autenticação. Não reativar sem segredo compartilhado/assinatura entre os sistemas.
             'class-ql-admin.php',
             'class-ql-api.php',
             'class-ql-ajax.php',
@@ -379,17 +377,11 @@ class QuilomboLaboratorio {
      * Enqueue assets administrativos
      */
     public function enqueue_admin_assets($hook) {
-        // Carregar em todas as páginas administrativas para desenvolvimento
-        // Em produção, isso deve ser mais restritivo
-        if (!is_admin()) {
+        // Só nas páginas do plugin
+        $is_ql_page = strpos($hook, 'quilombo-lab') !== false;
+        if (!$is_ql_page && strpos($hook, '_page_ql-') === false) {
             return;
         }
-        
-        // Log para debug
-        error_log("QL Debug: Carregando scripts na página: " . $hook);
-        
-        // Verificar se é uma página do plugin
-        $is_ql_page = strpos($hook, 'quilombo-lab') !== false;
         
         wp_enqueue_style(
             'quilombo-lab-admin',
@@ -431,15 +423,6 @@ class QuilomboLaboratorio {
             true
         );
         
-        // DESABILITADO: Conflita com sistema final de modais
-        // wp_enqueue_script(
-        //     'quilombo-lab-task-modals',
-        //     QL_PLUGIN_URL . 'assets/js/task-modals.js',
-        //     ['jquery', 'quilombo-lab-kanban'],
-        //     QL_PLUGIN_VERSION,
-        //     true
-        // );
-        
         wp_enqueue_script(
             'quilombo-lab-admin',
             QL_PLUGIN_URL . 'assets/js/admin.js',
@@ -448,36 +431,17 @@ class QuilomboLaboratorio {
             true
         );
         
-        // SISTEMA DE DEBUG: Desabilitado - usando sistema final
-        // wp_enqueue_script(
-        //     'quilombo-lab-debug',
-        //     QL_PLUGIN_URL . 'assets/js/debug-modal-system.js',
-        //     ['jquery'],
-        //     QL_PLUGIN_VERSION . '-debug',
-        //     true
-        // );
-        
         // MODAIS FINAIS: Sistema completo com integração backend
         wp_enqueue_script(
             'quilombo-lab-final-modals',
             QL_PLUGIN_URL . 'assets/js/final-working-modals.js',
             ['jquery', 'quilombo-lab-kanban', 'quilombo-lab-admin'],
-            QL_PLUGIN_VERSION . '-final',
+            QL_PLUGIN_VERSION,
             true
         );
         
-        // TESTE TEMPORÁRIO: Verificar se sistema final está funcionando
-        wp_enqueue_script(
-            'quilombo-lab-test-final',
-            QL_PLUGIN_URL . 'assets/js/test-final-modals.js',
-            ['jquery', 'quilombo-lab-final-modals'],
-            QL_PLUGIN_VERSION . '-test',
-            true
-        );
-        
-        // Assets para visualização de governança - apenas na página de instâncias
-        if ($hook === 'organização_page_quilombo-lab-instances') {
-            // CSS para governança
+        // Grafo de governança - apenas na página de instâncias
+        if (strpos($hook, 'quilombo-lab-instances') !== false) {
             wp_enqueue_style(
                 'quilombo-lab-governance-graph',
                 QL_PLUGIN_URL . 'assets/css/governance-graph.css',
@@ -485,46 +449,22 @@ class QuilomboLaboratorio {
                 QL_PLUGIN_VERSION
             );
             
-            // Vis.js para visualização de grafos
             wp_enqueue_script(
                 'vis-network',
-                'https://unpkg.com/vis-network@latest/standalone/umd/vis-network.min.js',
+                'https://unpkg.com/vis-network@9.1.6/standalone/umd/vis-network.min.js',
                 [],
                 '9.1.6',
                 true
             );
             
-            // Script de governança
             wp_enqueue_script(
                 'quilombo-lab-governance-graph',
                 QL_PLUGIN_URL . 'assets/js/governance-graph.js',
-                ['jquery', 'vis-network'],
+                ['jquery', 'vis-network', 'quilombo-lab-admin'],
                 QL_PLUGIN_VERSION,
                 true
             );
         }
-        
-        // Script de correção crítica para funcionalidade Kanban - apenas nas páginas do plugin
-        if ($is_ql_page || strpos($hook, 'project') !== false) {
-            // Scripts de fix removidos - causavam conflitos e não existem
-            // wp_enqueue_script(
-            //     'quilombo-lab-fix',
-            //     QL_PLUGIN_URL . 'assets/js/kanban-fix.js',
-            //     ['jquery', 'jquery-ui-sortable'],
-            //     QL_PLUGIN_VERSION,
-            //     true
-            // );
-            
-            // wp_enqueue_script(
-            //     'quilombo-lab-jquery-fix',
-            //     QL_PLUGIN_URL . 'assets/js/jquery-fix-override.js',
-            //     ['jquery'],
-            //     QL_PLUGIN_VERSION,
-            //     true
-            // );
-        }
-        
-        // Script de teste removido - funcionalidade confirmada
         
         // Obter board_id padrão das configurações
         $board_id = 1; // Valor padrão
@@ -549,7 +489,6 @@ class QuilomboLaboratorio {
         ];
         
         // Localizar para todos os scripts que precisam
-        wp_localize_script('quilombo-lab-task-modals', 'ql_admin', $localize_data);
         wp_localize_script('quilombo-lab-kanban', 'ql_admin', $localize_data);
         wp_localize_script('quilombo-lab-admin', 'ql_admin', $localize_data);
         wp_localize_script('quilombo-lab-final-modals', 'ql_admin', $localize_data);
@@ -704,8 +643,8 @@ class QuilomboLaboratorio {
      */
     public function on_gc_project_updated($projeto_id, $projeto_data) {
         // Sincronizar dados com estrutura do laboratório
-        if (class_exists('QL_Project')) {
-            QL_Project::sync_from_gc_project($projeto_id, $projeto_data);
+        if (class_exists('QL_GC_Integration')) {
+            QL_GC_Integration::get_instance()->on_gc_project_updated($projeto_id, $projeto_data);
         }
         
         // Sincronizar página amigável do projeto
@@ -721,53 +660,16 @@ class QuilomboLaboratorio {
     public function check_database_integrity() {
         $installed_version = get_option('ql_database_version', '0.0.0');
         
-        if (version_compare($installed_version, QL_DB_VERSION, '<') || !$this->tables_exist()) {
+        $needs_update = version_compare($installed_version, QL_DB_VERSION, '<') || (is_admin() && !$this->tables_exist());
+        
+        // Depois de uma falha, esperar antes de tentar de novo (ver install_or_update_database)
+        if ($needs_update && !get_transient('ql_database_error')) {
             $this->install_or_update_database();
         }
         
-        // Verificar e corrigir problemas conhecidos
-        $this->auto_fix_common_issues();
-    }
-    
-    /**
-     * Corrigir problemas comuns automaticamente
-     */
-    private function auto_fix_common_issues() {
-        global $wpdb;
-        
-        // 1. Corrigir status de projetos (problema identificado nos scripts)
-        $updated = $wpdb->query("
-            UPDATE {$wpdb->prefix}ql_projects 
-            SET status = 'active' 
-            WHERE (status IS NULL OR status = '') AND gc_projeto_id IS NOT NULL
-        ");
-        
-        if ($updated > 0) {
-            error_log("QL: Corrigido status de $updated projetos automaticamente");
-        }
-        
-        // 2. Limpar cache problemático
-        $this->clear_problematic_cache();
-        
-        // 3. Verificar permissões do usuário atual (se estiver no admin)
         if (is_admin() && current_user_can('administrator')) {
             $this->ensure_admin_capabilities();
         }
-    }
-    
-    /**
-     * Limpar cache que pode estar causando problemas
-     */
-    private function clear_problematic_cache() {
-        global $wpdb;
-        
-        // Limpar transients relacionados a projetos que podem estar outdated
-        $wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_ql_projects%'");
-        $wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_timeout_ql_projects%'");
-        
-        // Limpar object cache
-        wp_cache_delete('ql_projects_all', 'quilombo_laboratorio');
-        wp_cache_delete('ql_user_projects_' . get_current_user_id(), 'quilombo_laboratorio');
     }
     
     /**
@@ -833,8 +735,10 @@ class QuilomboLaboratorio {
                 require_once QL_PLUGIN_PATH . 'includes/class-ql-database.php';
             }
             
-            // Criar tabelas principais do QL
-            $this->create_ql_tables();
+            QL_Database::migrate();
+            
+            // Cada módulo cria aqui as próprias tabelas, só na instalação ou atualização
+            do_action('ql_install_tables');
             
             $installed_version = get_option('ql_database_version', '0.0.0');
             if ($installed_version === '0.0.0') {
@@ -850,155 +754,6 @@ class QuilomboLaboratorio {
             set_transient('ql_database_error', $e->getMessage(), 300);
             error_log('QL: Erro ao atualizar banco - ' . $e->getMessage());
         }
-    }
-    
-    /**
-     * Criar tabelas essenciais do QL (independente do GC)
-     */
-    private function create_ql_tables() {
-        global $wpdb;
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-        $charset_collate = $wpdb->get_charset_collate();
-        
-        // Tabela principal de projetos (independente)
-        $sql1 = "CREATE TABLE {$wpdb->prefix}ql_projects (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            gc_projeto_id bigint(20) NULL,
-            name varchar(255) NOT NULL,
-            slug varchar(255) NOT NULL,
-            description longtext,
-            status varchar(50) DEFAULT 'active',
-            visibility varchar(50) DEFAULT 'public',
-            owner_id bigint(20) DEFAULT 1,
-            start_date date NULL,
-            end_date date NULL,
-            estimated_hours int(11) DEFAULT 0,
-            actual_hours int(11) DEFAULT 0,
-            progress_percentage int(11) DEFAULT 0,
-            priority varchar(50) DEFAULT 'normal',
-            color varchar(7) DEFAULT '#3498db',
-            settings longtext,
-            moodle_course_id bigint(20) NULL,
-            kanboard_project_id bigint(20) NULL,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY slug (slug),
-            KEY status (status),
-            KEY moodle_course_id (moodle_course_id)
-        ) $charset_collate;";
-        
-        // Mapeamentos Moodle
-        $sql2 = "CREATE TABLE {$wpdb->prefix}ql_moodle_mappings (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            moodle_course_id bigint(20) NOT NULL,
-            course_name varchar(255) NOT NULL,
-            course_shortname varchar(100) NOT NULL,
-            ql_project_id bigint(20) NOT NULL,
-            trilha_type varchar(50) DEFAULT 'aprendizagem',
-            is_collective tinyint(1) DEFAULT 0,
-            last_sync datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY moodle_course_id (moodle_course_id)
-        ) $charset_collate;";
-        
-        // Quadros
-        $sql3 = "CREATE TABLE {$wpdb->prefix}ql_boards (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            project_id bigint(20) NOT NULL,
-            name varchar(255) NOT NULL,
-            description longtext,
-            board_type varchar(50) DEFAULT 'kanban',
-            is_default tinyint(1) DEFAULT 0,
-            settings longtext,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY project_id (project_id)
-        ) $charset_collate;";
-        
-        // Colunas
-        $sql4 = "CREATE TABLE {$wpdb->prefix}ql_columns (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            board_id bigint(20) NOT NULL,
-            name varchar(255) NOT NULL,
-            position int(11) DEFAULT 0,
-            color varchar(7) DEFAULT '#3498db',
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY board_id (board_id)
-        ) $charset_collate;";
-        
-        // Tarefas
-        $sql5 = "CREATE TABLE {$wpdb->prefix}ql_tasks (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            column_id bigint(20) NOT NULL,
-            title varchar(255) NOT NULL,
-            description longtext,
-            assigned_user_id bigint(20) NULL,
-            position int(11) DEFAULT 0,
-            priority varchar(50) DEFAULT 'normal',
-            due_date date NULL,
-            status varchar(50) DEFAULT 'open',
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY column_id (column_id)
-        ) $charset_collate;";
-        
-        // Anexos
-        $sql6 = "CREATE TABLE {$wpdb->prefix}ql_attachments (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            task_id bigint(20) NOT NULL,
-            filename varchar(255) NOT NULL,
-            filepath varchar(500) NOT NULL,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY task_id (task_id)
-        ) $charset_collate;";
-        
-        // Membros do projeto
-        $sql7 = "CREATE TABLE {$wpdb->prefix}ql_project_members (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            project_id bigint(20) NOT NULL,
-            user_id bigint(20) NOT NULL,
-            role varchar(50) DEFAULT 'member',
-            permissions longtext,
-            joined_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY project_user (project_id, user_id)
-        ) $charset_collate;";
-        
-        // Metadados
-        $sql8 = "CREATE TABLE {$wpdb->prefix}ql_project_meta (
-            meta_id bigint(20) NOT NULL AUTO_INCREMENT,
-            project_id bigint(20) NOT NULL,
-            meta_key varchar(255) NOT NULL,
-            meta_value longtext,
-            PRIMARY KEY (meta_id),
-            UNIQUE KEY project_meta (project_id, meta_key)
-        ) $charset_collate;";
-        
-        // Trilha mappings
-        $sql9 = "CREATE TABLE {$wpdb->prefix}ql_trilha_mappings (
-            gc_projeto_id bigint(20) NOT NULL,
-            trilha_term_id bigint(20) DEFAULT 0,
-            wp_category_id bigint(20) DEFAULT 0,
-            wp_page_id bigint(20) DEFAULT 0,
-            ql_project_id bigint(20) DEFAULT 0,
-            data_sync datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (gc_projeto_id)
-        ) $charset_collate;";
-        
-        dbDelta($sql1);
-        dbDelta($sql2);
-        dbDelta($sql3);
-        dbDelta($sql4);
-        dbDelta($sql5);
-        dbDelta($sql6);
-        dbDelta($sql7);
-        dbDelta($sql8);
-        dbDelta($sql9);
     }
     
     /**
@@ -1102,6 +857,12 @@ class QuilomboLaboratorio {
      * Ativação do plugin
      */
     public function activate() {
+        // Na ativação o hook plugins_loaded já passou: carregar os módulos para que criem suas tabelas
+        if (!class_exists('QL_Database')) {
+            $this->load_includes();
+            $this->init_components();
+        }
+        
         // Instalar/atualizar banco
         $this->install_or_update_database();
         
@@ -1132,6 +893,7 @@ class QuilomboLaboratorio {
     public function deactivate() {
         // Remover cron jobs
         wp_clear_scheduled_hook('ql_daily_cleanup');
+        wp_clear_scheduled_hook('ql_moodle_groups_sync');
         
         // Flush rewrite rules
         flush_rewrite_rules();
@@ -1227,28 +989,28 @@ QuilomboLaboratorio::get_instance();
 // Funções utilitárias globais
 function ql_get_project($project_id) {
     if (class_exists('QL_Project')) {
-        return QL_Project::get_by_id($project_id);
+        return QL_Project::get_instance()->get_by_id($project_id);
     }
     return null;
 }
 
 function ql_get_current_user_projects() {
     if (class_exists('QL_Project')) {
-        return QL_Project::get_user_projects(get_current_user_id());
+        return QL_Project::get_instance()->get_user_projects(get_current_user_id());
     }
     return [];
 }
 
 function ql_create_task($project_id, $task_data) {
     if (class_exists('QL_Task')) {
-        return QL_Task::create($project_id, $task_data);
+        return QL_Task::get_instance()->create(array_merge($task_data, ['project_id' => $project_id]));
     }
     return null;
 }
 
 function ql_get_project_board($project_id) {
     if (class_exists('QL_Board')) {
-        return QL_Board::get_by_project($project_id);
+        return QL_Board::get_instance()->get_by_project($project_id);
     }
     return null;
 }

@@ -75,25 +75,17 @@ class QL_Responsibility_System {
     }
     
     private function __construct() {
-        add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'create_responsibility_tables']);
         add_action('wp_ajax_ql_assign_responsibility', [$this, 'ajax_assign_responsibility']);
         add_action('wp_ajax_ql_transfer_responsibility', [$this, 'ajax_transfer_responsibility']);
         add_action('wp_ajax_ql_create_consultation', [$this, 'ajax_create_consultation']);
         add_action('wp_ajax_ql_vote_consultation', [$this, 'ajax_vote_consultation']);
-        
-        // Hooks para verificar decisões
-        add_filter('ql_can_make_decision', [$this, 'check_decision_authority'], 10, 4);
-        add_action('ql_before_important_action', [$this, 'require_consultation'], 10, 3);
-    }
-    
-    public function init() {
-        $this->create_responsibility_tables();
     }
     
     /**
      * Criar tabelas para sistema de responsabilidades
      */
-    private function create_responsibility_tables() {
+    public function create_responsibility_tables() {
         global $wpdb;
         
         $charset_collate = $wpdb->get_charset_collate();
@@ -352,6 +344,13 @@ class QL_Responsibility_System {
      */
     public function vote_consultation($consultation_id, $vote, $comment = '', $voter_id = null) {
         global $wpdb;
+        
+        // O formulário público usa os nomes à esquerda; a tabela, os da direita
+        $form_votes = ['support' => 'approve', 'concern' => 'needs_discussion', 'block' => 'reject'];
+        $vote = $form_votes[$vote] ?? $vote;
+        if (!in_array($vote, ['approve', 'reject', 'abstain', 'needs_discussion'], true)) {
+            return new WP_Error('invalid_vote', 'Tipo de voto inválido');
+        }
         
         $voter_id = $voter_id ?: get_current_user_id();
         $votes_table = $wpdb->prefix . 'ql_consultation_votes';
@@ -773,6 +772,10 @@ class QL_Responsibility_System {
     public function ajax_create_consultation() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_consultations')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $title = sanitize_text_field($_POST['title']);

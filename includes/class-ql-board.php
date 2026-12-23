@@ -304,7 +304,7 @@ class QL_Board {
             "SELECT b.*, p.name as project_name 
              FROM {$this->table_name} b
              LEFT JOIN {$project_table} p ON b.project_id = p.id
-             WHERE b.user_id = %d OR p.user_id = %d
+             WHERE b.user_id = %d OR p.owner_id = %d
              ORDER BY b.created_at DESC",
             $user_id, $user_id
         ), ARRAY_A);

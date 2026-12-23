@@ -165,6 +165,7 @@ class QL_Organizational_Roles {
      */
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_roles_table']);
         // Comentado: menu movido para QL_Admin sob menu Organização
         // add_action('admin_menu', [$this, 'add_admin_menu']);
         
@@ -188,12 +189,6 @@ class QL_Organizational_Roles {
     public function init() {
         // Registrar capabilities personalizadas
         $this->register_organizational_capabilities();
-        
-        // Criar tabela de relacionamentos se necessário
-        $this->maybe_create_roles_table();
-        
-        // Aplicar capabilities baseadas em papéis existentes
-        add_action('wp_loaded', [$this, 'sync_all_user_capabilities']);
     }
     
     /**
@@ -227,7 +222,7 @@ class QL_Organizational_Roles {
     /**
      * Criar tabela para relacionamentos de papéis organizativos
      */
-    private function maybe_create_roles_table() {
+    public function maybe_create_roles_table() {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
@@ -401,24 +396,6 @@ class QL_Organizational_Roles {
     }
     
     /**
-     * Sincronizar capabilities de todos os usuários
-     */
-    public function sync_all_user_capabilities() {
-        // Executar apenas uma vez por requisição
-        static $synced = false;
-        if ($synced) return;
-        $synced = true;
-        
-        // Em ambiente de desenvolvimento, sincronizar sempre
-        if (defined('WP_DEBUG') && WP_DEBUG) {
-            $users = get_users(['fields' => 'ID']);
-            foreach ($users as $user_id) {
-                $this->sync_user_capabilities($user_id);
-            }
-        }
-    }
-    
-    /**
      * Hook quando usuário se registra - atribuir papel de participante
      */
     public function on_user_register($user_id) {
@@ -529,7 +506,7 @@ class QL_Organizational_Roles {
      * Página administrativa
      */
     public function admin_page() {
-        if (isset($_POST['assign_role']) && wp_verify_nonce($_POST['_wpnonce'], 'ql_assign_role')) {
+        if (isset($_POST['assign_role']) && current_user_can('manage_options') && wp_verify_nonce($_POST['_wpnonce'], 'ql_assign_role')) {
             $user_id = intval($_POST['user_id']);
             $role_key = sanitize_text_field($_POST['role_key']);
             $context_type = sanitize_text_field($_POST['context_type']);
@@ -555,6 +532,10 @@ class QL_Organizational_Roles {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $user_id = intval($_POST['user_id']);
         $role_key = sanitize_text_field($_POST['role_key']);
         $context_type = sanitize_text_field($_POST['context_type']);
@@ -577,6 +558,10 @@ class QL_Organizational_Roles {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $user_id = intval($_POST['user_id']);
         $role_key = sanitize_text_field($_POST['role_key']);
         $context_type = sanitize_text_field($_POST['context_type']);
@@ -597,6 +582,10 @@ class QL_Organizational_Roles {
     public function ajax_get_user_roles() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (intval($_POST['user_id'] ?? 0) !== get_current_user_id() && !current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $user_id = intval($_POST['user_id']);

@@ -115,14 +115,12 @@ class QL_Instances {
      */
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_instances_tables']);
         // Comentado: menu movido para QL_Admin sob menu Organização
         // add_action('admin_menu', [$this, 'add_admin_menu']);
         
         // Hooks para gestão de instâncias
         add_action('ql_instance_created', [$this, 'on_instance_created'], 10, 3);
-        add_action('ql_instance_updated', [$this, 'on_instance_updated'], 10, 3);
-        add_action('ql_instance_member_added', [$this, 'on_member_added'], 10, 4);
-        add_action('ql_instance_member_removed', [$this, 'on_member_removed'], 10, 4);
         
         // AJAX handlers
         add_action('wp_ajax_ql_import_moodle_groups', [$this, 'ajax_import_moodle_groups']);
@@ -133,6 +131,8 @@ class QL_Instances {
         add_action('wp_ajax_ql_update_nucleus_address', [$this, 'ajax_update_nucleus_address']);
         add_action('wp_ajax_ql_get_nucleus_address', [$this, 'ajax_get_nucleus_address']);
         add_action('wp_ajax_ql_create_community', [$this, 'ajax_create_community']);
+        add_action('wp_ajax_ql_define_nucleo_territory', [$this, 'ajax_define_nucleo_territory']);
+        add_action('wp_ajax_ql_create_community_from_nucleo', [$this, 'ajax_create_community_from_nucleo']);
         add_action('wp_ajax_ql_create_assembly', [$this, 'ajax_create_assembly']);
         add_action('wp_ajax_ql_schedule_assembly', [$this, 'ajax_schedule_assembly']);
         
@@ -145,9 +145,6 @@ class QL_Instances {
      * Inicialização
      */
     public function init() {
-        // Criar tabelas se necessário
-        $this->maybe_create_instances_tables();
-        
         // Registrar post types para instâncias (opcional - para páginas públicas)
         $this->register_instance_post_types();
     }
@@ -155,7 +152,7 @@ class QL_Instances {
     /**
      * Criar tabelas para instâncias
      */
-    private function maybe_create_instances_tables() {
+    public function maybe_create_instances_tables() {
         global $wpdb;
         
         // Tabela principal de instâncias
@@ -236,8 +233,6 @@ class QL_Instances {
             
             dbDelta($sql);
         }
-        
-        error_log("QL Instances: Tabelas criadas/verificadas");
     }
     
     /**
@@ -578,6 +573,17 @@ class QL_Instances {
     }
 
     /**
+     * Obter todas as instâncias não excluídas
+     */
+    public function get_all_instances() {
+        global $wpdb;
+        
+        return $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}ql_instances WHERE status != 'deleted' ORDER BY type ASC, name ASC"
+        );
+    }
+    
+    /**
      * Verificar se usuário pode criar instância
      */
     public function user_can_create_instance($user_id, $type) {
@@ -709,119 +715,260 @@ class QL_Instances {
     }
     
     /**
-     * Importar grupos/agrupamentos do Moodle como círculos/núcleos
+     * Sincronizar os grupos das trilhas do Moodle: cada grupo é um círculo do projeto da trilha.
+     * Agrupamentos viram núcleos.
      */
     public function import_from_moodle_groups($course_id = null) {
+        global $wpdb;
+        
         if (!class_exists('QL_Moodle_Integration')) {
             return new WP_Error('moodle_not_available', 'Integração Moodle não disponível');
         }
         
         $moodle = QL_Moodle_Integration::get_instance();
+        if (!$moodle->is_moodle_configured()) {
+            return new WP_Error('moodle_config', 'Moodle não configurado');
+        }
+        
+        // Trilhas com projeto em andamento
+        $trilhas = $wpdb->get_results(
+            "SELECT m.moodle_course_id, m.course_name, p.id AS project_id
+             FROM {$wpdb->prefix}ql_moodle_mappings m
+             JOIN {$wpdb->prefix}ql_projects p ON p.id = m.ql_project_id
+             WHERE COALESCE(p.status, '') NOT IN ('archived', 'completed', 'cancelled')"
+            . ($course_id ? $wpdb->prepare(' AND m.moodle_course_id = %d', $course_id) : '')
+        );
+        
+        if ($course_id && !$trilhas) {
+            return new WP_Error('no_project', 'Esta trilha ainda não tem um projeto em andamento. Sincronize os cursos primeiro.');
+        }
+        
+        // Evita que o cron e o botão criem o mesmo círculo ao mesmo tempo
+        $lock = $wpdb->prefix . 'ql_moodle_groups';
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock))) {
+            return new WP_Error('sync_running', 'Já existe uma sincronização de grupos em andamento');
+        }
+        
+        $imported = [
+            'circles' => 0, 'created' => 0, 'nuclei' => 0,
+            'members' => 0, 'members_added' => 0, 'members_removed' => 0, 'errors' => []
+        ];
         
         try {
-            // Obter grupos do curso ou todos os grupos
-            $groups = $course_id ? 
-                $moodle->get_course_groups($course_id) : 
-                $moodle->get_all_groups();
+            foreach ($trilhas as $trilha) {
+                $trilha_id = (int) $trilha->moodle_course_id;
                 
-            // Obter agrupamentos
-            $groupings = $course_id ? 
-                $moodle->get_course_groupings($course_id) : 
-                $moodle->get_all_groupings();
-            
-            $imported = ['circles' => 0, 'nuclei' => 0, 'members' => 0, 'errors' => []];
-
-            // Importar grupos como círculos
-            foreach ($groups as $group) {
-                // Buscar membros do grupo
-                $group_id = is_array($group) ? ($group['id'] ?? null) : null;
-                if ($group_id) {
-                    try {
-                        $member_ids = $moodle->get_group_members($group_id);
-                        if (!empty($member_ids)) {
-                            $members_data = $moodle->get_users_by_ids($member_ids);
-                            $group['members'] = $members_data;
+                try {
+                    foreach ($moodle->get_course_groups($trilha_id) as $group) {
+                        $this->sync_moodle_group($moodle, $group, $trilha_id, (int) $trilha->project_id, $imported);
+                    }
+                    
+                    foreach ($moodle->get_course_groupings($trilha_id) as $grouping) {
+                        $grouping['courseid'] = $trilha_id;
+                        $result = $this->import_moodle_grouping_as_nucleus($grouping);
+                        if (is_wp_error($result)) {
+                            $imported['errors'][] = "Agrupamento {$grouping['name']}: " . $result->get_error_message();
+                        } else {
+                            $imported['nuclei']++;
                         }
-                    } catch (Exception $e) {
-                        error_log('QL Instances: Erro ao buscar membros do grupo ' . $group_id . ': ' . $e->getMessage());
                     }
-                }
-
-                $result = $this->import_moodle_group_as_circle($group);
-                if (is_wp_error($result)) {
-                    $imported['errors'][] = "Grupo {$group['name']}: " . $result->get_error_message();
-                } else {
-                    $imported['circles']++;
-                    if (!empty($group['members'])) {
-                        $imported['members'] += count($group['members']);
-                    }
+                } catch (Exception $e) {
+                    // Uma trilha com problema não impede as outras
+                    $imported['errors'][] = "Trilha {$trilha->course_name}: " . $e->getMessage();
                 }
             }
-
-            // Importar agrupamentos como núcleos
-            foreach ($groupings as $grouping) {
-                $result = $this->import_moodle_grouping_as_nucleus($grouping);
-                if (is_wp_error($result)) {
-                    $imported['errors'][] = "Agrupamento {$grouping['name']}: " . $result->get_error_message();
-                } else {
-                    $imported['nuclei']++;
-                }
-            }
-            
-            return $imported;
-            
+        } finally {
+            $wpdb->query($wpdb->prepare('DO RELEASE_LOCK(%s)', $lock));
+        }
+        
+        return $imported;
+    }
+    
+    /**
+     * Criar ou atualizar o círculo de um grupo e os seus membros
+     */
+    private function sync_moodle_group($moodle, $group, $course_id, $project_id, &$imported) {
+        $created = false;
+        $circle_id = $this->save_circle_from_group($group, $course_id, $project_id, $created);
+        
+        if (is_wp_error($circle_id)) {
+            $imported['errors'][] = "Grupo {$group['name']}: " . $circle_id->get_error_message();
+            return;
+        }
+        
+        $imported['circles']++;
+        if ($created) {
+            $imported['created']++;
+        }
+        
+        try {
+            $users = $moodle->get_group_users($course_id, $group['id']);
         } catch (Exception $e) {
-            return new WP_Error('import_failed', $e->getMessage());
+            // Sem a lista não dá para saber quem saiu: manter os membros como estão
+            $imported['errors'][] = "Membros do grupo {$group['name']}: " . $e->getMessage();
+            return;
+        }
+        
+        $result = $this->sync_circle_members($circle_id, $users);
+        $imported['members'] += $this->get_member_count($circle_id);
+        $imported['members_added'] += $result['added'];
+        $imported['members_removed'] += $result['removed'];
+        
+        if ($result['full']) {
+            $max = self::INSTANCE_TYPES['circulo']['max_members'];
+            $imported['errors'][] = "Grupo {$group['name']}: {$result['full']} participante(s) fora do círculo, que aceita no máximo {$max}";
+        }
+        if ($result['unknown']) {
+            $imported['errors'][] = "Grupo {$group['name']}: {$result['unknown']} participante(s) sem conta no WordPress com o mesmo e-mail";
         }
     }
     
     /**
-     * Importar grupo Moodle como círculo
+     * Localizar o círculo de um grupo; criar se não existir, atualizar se mudou no Moodle
      */
-    private function import_moodle_group_as_circle($moodle_group) {
+    private function save_circle_from_group($group, $course_id, $project_id, &$created) {
         global $wpdb;
         
-        // Verificar se já existe
         $table_name = $wpdb->prefix . 'ql_instances';
-        $existing = $wpdb->get_row($wpdb->prepare(
-            "SELECT id FROM $table_name WHERE type = 'circulo' AND JSON_EXTRACT(metadata, '$.moodle_group_id') = %d",
-            $moodle_group['id']
+        $mappings_table = $wpdb->prefix . 'ql_moodle_instance_mappings';
+        $group_id = (int) $group['id'];
+        // O Moodle devolve os nomes com entidades HTML (&amp;)
+        $group['name'] = html_entity_decode($group['name'], ENT_QUOTES, 'UTF-8');
+        
+        $circle = $wpdb->get_row($wpdb->prepare(
+            "SELECT i.* FROM $table_name i
+             LEFT JOIN $mappings_table m ON m.ql_instance_id = i.id
+                  AND m.ql_instance_type = 'circulo' AND m.moodle_object_type = 'group'
+             WHERE i.type = 'circulo'
+               AND (m.moodle_object_id = %d OR JSON_EXTRACT(i.metadata, '$.moodle_group_id') = %d)
+             ORDER BY i.id LIMIT 1",
+            $group_id, $group_id
         ));
         
-        if ($existing) {
-            return $existing->id; // Já existe
+        if ($circle && $circle->status === 'deleted') {
+            return new WP_Error('circle_deleted', 'O círculo deste grupo foi excluído no WordPress');
         }
         
-        // Criar círculo
-        $instance_data = [
-            'type' => 'circulo',
-            'name' => sanitize_text_field($moodle_group['name']),
-            'slug' => $this->generate_unique_slug($moodle_group['name'], 'circulo'),
-            'description' => sanitize_textarea_field($moodle_group['description'] ?? ''),
-            'status' => 'active',
-            'creator_id' => 1, // Sistema
-            'settings' => json_encode(['source' => 'moodle']),
-            'metadata' => json_encode([
-                'moodle_group_id' => $moodle_group['id'],
-                'moodle_course_id' => $moodle_group['courseid'],
-                'imported_at' => current_time('mysql')
-            ])
+        $metadata = $circle ? (json_decode($circle->metadata ?: '{}', true) ?: []) : ['imported_at' => current_time('mysql')];
+        $metadata = array_merge($metadata, [
+            'moodle_group_id' => $group_id,
+            'moodle_course_id' => $course_id,
+            'project_id' => $project_id
+        ]);
+        
+        $data = [
+            'name' => sanitize_text_field($group['name']),
+            'description' => sanitize_textarea_field($group['description'] ?? ''),
+            'project_id' => $project_id,
+            'metadata' => wp_json_encode($metadata)
         ];
         
-        $result = $wpdb->insert($table_name, $instance_data);
-        
-        if ($result === false) {
-            return new WP_Error('db_error', 'Erro ao importar grupo');
+        if ($circle) {
+            $circle_id = (int) $circle->id;
+            foreach ($data as $field => $value) {
+                if ((string) $circle->$field !== (string) $value) {
+                    if ($wpdb->update($table_name, $data, ['id' => $circle_id]) === false) {
+                        return new WP_Error('db_error', 'Erro ao atualizar o círculo');
+                    }
+                    break;
+                }
+            }
+        } else {
+            $data += [
+                'type' => 'circulo',
+                'slug' => $this->generate_unique_slug($group['name'], 'circulo'),
+                'status' => 'empty',
+                'creator_id' => 1, // Sistema
+                'settings' => wp_json_encode(['source' => 'moodle'])
+            ];
+            
+            if (!$wpdb->insert($table_name, $data)) {
+                return new WP_Error('db_error', 'Erro ao criar o círculo');
+            }
+            
+            $circle_id = (int) $wpdb->insert_id;
+            $created = true;
         }
         
-        $instance_id = $wpdb->insert_id;
-        
-        // Importar membros do grupo
-        if (isset($moodle_group['members'])) {
-            $this->import_group_members($instance_id, $moodle_group['members']);
+        $mapped = $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM $mappings_table
+             WHERE ql_instance_id = %d AND ql_instance_type = 'circulo' AND moodle_object_type = 'group' AND moodle_object_id = %d",
+            $circle_id, $group_id
+        ));
+        if (!$mapped) {
+            $wpdb->insert($mappings_table, [
+                'ql_instance_id' => $circle_id,
+                'ql_instance_type' => 'circulo',
+                'moodle_course_id' => $course_id,
+                'moodle_object_id' => $group_id,
+                'moodle_object_type' => 'group'
+            ]);
         }
         
-        return $instance_id;
+        if ($created) {
+            do_action('ql_instance_created', $circle_id, 'circulo', $data);
+        }
+        
+        return $circle_id;
+    }
+    
+    /**
+     * Igualar os membros do círculo aos participantes do grupo.
+     * Quem foi adicionado à mão no WordPress não é removido.
+     */
+    private function sync_circle_members($circle_id, $moodle_users) {
+        global $wpdb;
+        
+        $members_table = $wpdb->prefix . 'ql_instance_members';
+        $result = ['added' => 0, 'removed' => 0, 'full' => 0, 'unknown' => 0];
+        
+        $expected = [];
+        foreach ($moodle_users as $moodle_user) {
+            $wp_user = !empty($moodle_user['email']) ? get_user_by('email', $moodle_user['email']) : false;
+            if ($wp_user) {
+                $expected[$wp_user->ID] = $wp_user->ID;
+            } else {
+                $result['unknown']++;
+            }
+        }
+        
+        $current = [];
+        foreach ($this->get_instance_members($circle_id) as $member) {
+            $current[$member->user_id] = $member;
+        }
+        
+        $add = function($user_ids) use ($circle_id, $wpdb, $members_table, &$result) {
+            $pending = [];
+            foreach ($user_ids as $user_id) {
+                if (is_wp_error($this->add_member_to_instance($circle_id, $user_id, 'member'))) {
+                    $pending[] = $user_id;
+                    continue;
+                }
+                $wpdb->update(
+                    $members_table,
+                    ['metadata' => wp_json_encode(['source' => 'moodle'])],
+                    ['instance_id' => $circle_id, 'user_id' => $user_id]
+                );
+                $result['added']++;
+            }
+            return $pending;
+        };
+        
+        // Entradas antes das saídas: uma troca de pessoas não deve inativar o projeto
+        $pending = $add(array_diff_key($expected, $current));
+        
+        foreach (array_diff_key($current, $expected) as $user_id => $member) {
+            $metadata = json_decode($member->metadata ?: '{}', true);
+            if (($metadata['source'] ?? '') === 'moodle') {
+                $this->remove_member_from_instance($circle_id, $user_id);
+                $result['removed']++;
+            }
+        }
+        
+        // Quem não coube pode caber depois das saídas
+        $result['full'] = count($add($pending));
+        
+        return $result;
     }
     
     /**
@@ -874,18 +1021,6 @@ class QL_Instances {
     }
     
     /**
-     * Importar membros de grupo Moodle
-     */
-    private function import_group_members($circle_id, $moodle_members) {
-        foreach ($moodle_members as $member) {
-            $wp_user = get_user_by('email', $member['email']);
-            if ($wp_user) {
-                $this->add_member_to_instance($circle_id, $wp_user->ID, 'member');
-            }
-        }
-    }
-    
-    /**
      * Relacionar círculos a núcleo baseado em agrupamento Moodle
      */
     private function link_grouping_circles($nucleus_id, $moodle_groups) {
@@ -929,6 +1064,10 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $course_id = !empty($_POST['course_id']) ? intval($_POST['course_id']) : null;
         
         $result = $this->import_from_moodle_groups($course_id);
@@ -955,6 +1094,10 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $result = $this->import_from_moodle_groups();
         
         if (is_wp_error($result)) {
@@ -973,6 +1116,10 @@ class QL_Instances {
     public function ajax_add_member() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $instance_id = intval($_POST['instance_id']);
@@ -994,6 +1141,10 @@ class QL_Instances {
     public function ajax_remove_member() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $instance_id = intval($_POST['instance_id']);
@@ -1028,6 +1179,10 @@ class QL_Instances {
     public function ajax_update_nucleus_address() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_resources')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $nucleus_id = intval($_POST['nucleus_id']);
@@ -1262,6 +1417,7 @@ class QL_Instances {
             'description' => sanitize_textarea_field($options['description'] ?? "Comunidade do território: {$territory_scope}"),
             'status' => 'active',
             'creator_id' => $creator_id,
+            'parent_instance_id' => $options['parent_id'] ?? null,
             'territory_id' => $options['territory_id'] ?? null,
             'settings' => json_encode([
                 'territory_scope' => $territory_scope,
@@ -1540,6 +1696,88 @@ class QL_Instances {
                 'community_id' => $result
             ]);
         }
+    }
+    
+    /**
+     * Validar a requisição e devolver o núcleo indicado em nucleo_id
+     */
+    private function require_nucleo_from_request() {
+        if (!wp_verify_nonce($_POST['nonce'] ?? '', 'ql_admin_nonce')) {
+            wp_send_json_error(['message' => 'Verificação de segurança falhou'], 403);
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_resources')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
+        $nucleo = $this->get_instance_by_id(intval($_POST['nucleo_id'] ?? 0));
+        if (!$nucleo || $nucleo->type !== 'nucleo') {
+            wp_send_json_error(['message' => 'Núcleo não encontrado'], 404);
+        }
+        
+        return $nucleo;
+    }
+    
+    /**
+     * AJAX - Definir a abrangência territorial de um núcleo
+     */
+    public function ajax_define_nucleo_territory() {
+        global $wpdb;
+        $nucleo = $this->require_nucleo_from_request();
+        
+        $territory_scope = sanitize_textarea_field(wp_unslash($_POST['territory_scope'] ?? ''));
+        if ($territory_scope === '') {
+            wp_send_json_error(['message' => 'A descrição do território é obrigatória']);
+        }
+        
+        $metadata = json_decode($nucleo->metadata ?: '{}', true) ?: [];
+        $metadata['territory_scope'] = $territory_scope;
+        $metadata['community_name'] = sanitize_text_field(wp_unslash($_POST['community_name'] ?? ''));
+        
+        $result = $wpdb->update(
+            $wpdb->prefix . 'ql_instances',
+            ['metadata' => wp_json_encode($metadata)],
+            ['id' => $nucleo->id],
+            ['%s'],
+            ['%d']
+        );
+        
+        if ($result === false) {
+            wp_send_json_error(['message' => 'Erro ao salvar o território']);
+        }
+        
+        wp_send_json_success(['message' => 'Território definido com sucesso']);
+    }
+    
+    /**
+     * AJAX - Criar comunidade a partir do território definido em um núcleo
+     */
+    public function ajax_create_community_from_nucleo() {
+        $nucleo = $this->require_nucleo_from_request();
+        
+        $metadata = json_decode($nucleo->metadata ?: '{}', true) ?: [];
+        if (empty($metadata['territory_scope'])) {
+            wp_send_json_error(['message' => 'Defina o território do núcleo antes de criar a comunidade']);
+        }
+        
+        $name = !empty($metadata['community_name']) ? $metadata['community_name'] : 'Comunidade ' . $nucleo->name;
+        $community_id = $this->create_community($name, $metadata['territory_scope'], get_current_user_id(), [
+            'parent_id' => $nucleo->id,
+            'auto_membership' => false
+        ]);
+        
+        if (is_wp_error($community_id)) {
+            wp_send_json_error(['message' => $community_id->get_error_message()]);
+        }
+        
+        foreach ($this->get_instance_members($nucleo->id) as $member) {
+            // Quem cria já entrou como fundador
+            if ((int) $member->user_id !== get_current_user_id()) {
+                $this->add_member_to_instance($community_id, $member->user_id, 'member');
+            }
+        }
+        
+        wp_send_json_success(['message' => 'Comunidade criada com sucesso', 'community_id' => $community_id]);
     }
     
     /**

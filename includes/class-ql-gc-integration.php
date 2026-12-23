@@ -39,16 +39,8 @@ class QL_GC_Integration {
         // add_action('gc_projeto_atualizado', [$this, 'on_gc_project_updated'], 10, 2);
         // add_action('gc_projeto_arquivado', [$this, 'on_gc_project_archived'], 10, 1);
         
-        // Hooks quando trilha é criada/sincronizada
-        add_action('gc_trilha_sincronizada', [$this, 'on_trilha_synchronized'], 10, 2);
-        
         // Hooks para lançamentos financeiros
         add_action('gc_lancamento_efetivado', [$this, 'on_gc_expense_confirmed'], 10, 2);
-        add_action('gc_lancamento_cancelado', [$this, 'on_gc_expense_cancelled'], 10, 2);
-        
-        // Hooks para membros do projeto
-        add_action('gc_membro_adicionado', [$this, 'on_gc_member_added'], 10, 3);
-        add_action('gc_membro_removido', [$this, 'on_gc_member_removed'], 10, 3);
         
         // API endpoints customizados
         add_action('rest_api_init', [$this, 'register_integration_endpoints']);
@@ -63,6 +55,10 @@ class QL_GC_Integration {
      * Verificar compatibilidade com Gestão Coletiva (opcional)
      */
     public function verify_gc_compatibility() {
+        if (!is_admin()) {
+            return;
+        }
+        
         if (!$this->is_gc_active()) {
             // GC não está ativo - QL funciona independentemente, apenas log para debug
             error_log('QL: Gestão Coletiva não está ativa. QL funcionando independentemente.');
@@ -82,8 +78,6 @@ class QL_GC_Integration {
             }
             // Continuar funcionando mesmo sem todas as tabelas
         }
-        
-        error_log('Quilombo Laboratório: Plugin funcionando ' . ($this->verify_gc_tables() ? 'com integração GC completa' : 'de forma independente'));
     }
     
     /**
@@ -164,7 +158,7 @@ class QL_GC_Integration {
             $ql_project = $this->get_ql_project_by_gc_id($projeto_id);
             
             if ($ql_project) {
-                $this->sync_ql_project_from_gc($ql_project->id, $projeto_data);
+                QL_Project::sync_from_gc_project($ql_project->id, $projeto_data);
                 error_log("Quilombo Laboratório: Projeto {$ql_project->id} sincronizado");
             }
             
@@ -193,26 +187,6 @@ class QL_GC_Integration {
             
         } catch (Exception $e) {
             error_log("Erro ao arquivar projeto QL: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Quando trilha é sincronizada do Moodle
-     */
-    public function on_trilha_synchronized($trilha_id, $trilha_data) {
-        try {
-            // Verificar se trilha tem projeto GC
-            if (class_exists('GC_Trilha')) {
-                $projeto_gc = GC_Trilha::get_projeto($trilha_id);
-                
-                if ($projeto_gc) {
-                    // Criar ou atualizar projeto QL
-                    $this->create_or_update_ql_from_trilha($projeto_gc->id, $trilha_data);
-                }
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao sincronizar trilha: " . $e->getMessage());
         }
     }
     
@@ -414,7 +388,7 @@ class QL_GC_Integration {
     private function generate_task_number($project_id) {
         global $wpdb;
         
-        $prefix = QL_Database::get_setting('task_number_prefix', 'QL');
+        $prefix = QL_Config::get_task_number_prefix();
         
         // Buscar último número para este projeto
         $last_number = $wpdb->get_var($wpdb->prepare(
@@ -461,8 +435,7 @@ class QL_GC_Integration {
             [
                 'project_id' => $project_id,
                 'user_id' => $user_id,
-                'role' => $role,
-                'is_active' => true
+                'role' => $role
             ]
         );
     }

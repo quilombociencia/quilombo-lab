@@ -26,6 +26,7 @@ class QL_User {
         add_action('edit_user_profile', [$this, 'show_user_profile_fields']);
         add_action('personal_options_update', [$this, 'save_user_profile_fields']);
         add_action('edit_user_profile_update', [$this, 'save_user_profile_fields']);
+        add_action('wp_ajax_ql_add_user_to_project', [$this, 'ajax_add_user_to_project']);
     }
     
     public function init() {
@@ -353,7 +354,7 @@ class QL_User {
             "SELECT p.id, p.name, pm.role 
              FROM {$wpdb->prefix}ql_projects p
              JOIN {$wpdb->prefix}ql_project_members pm ON p.id = pm.project_id
-             WHERE pm.user_id = %d AND pm.status = 'active'
+             WHERE pm.user_id = %d
              ORDER BY p.name ASC",
             $user_id
         ), ARRAY_A);
@@ -397,6 +398,30 @@ class QL_User {
     }
     
     /**
+     * AJAX - Adicionar usuário a projeto pela tela de perfil
+     */
+    public function ajax_add_user_to_project() {
+        if (!wp_verify_nonce($_POST['nonce'] ?? '', 'ql_admin_nonce') || !current_user_can('manage_options')) {
+            wp_send_json_error('Permissões insuficientes', 403);
+        }
+        
+        $user_id = intval($_POST['user_id'] ?? 0);
+        $project_id = intval($_POST['project_id'] ?? 0);
+        $role = sanitize_key($_POST['role'] ?? 'member');
+        
+        if (!get_userdata($user_id) || !QL_Project::get_instance()->get_by_id($project_id)) {
+            wp_send_json_error('Usuário ou projeto não encontrado');
+        }
+        
+        if (!in_array($role, ['member', 'manager', 'observer'], true)) {
+            wp_send_json_error('Papel inválido');
+        }
+        
+        $this->add_user_to_project($user_id, $project_id, $role);
+        wp_send_json_success();
+    }
+    
+    /**
      * Adicionar usuário a projeto
      */
     public function add_user_to_project($user_id, $project_id, $role = 'member') {
@@ -414,12 +439,10 @@ class QL_User {
             $wpdb->update(
                 $wpdb->prefix . 'ql_project_members',
                 [
-                    'role' => $role,
-                    'status' => 'active',
-                    'updated_at' => current_time('mysql')
+                    'role' => $role
                 ],
                 ['id' => $existing],
-                ['%s', '%s', '%s'],
+                ['%s'],
                 ['%d']
             );
         } else {
@@ -430,12 +453,9 @@ class QL_User {
                     'user_id' => $user_id,
                     'project_id' => $project_id,
                     'role' => $role,
-                    'status' => 'active',
-                    'added_by' => get_current_user_id(),
-                    'created_at' => current_time('mysql'),
-                    'updated_at' => current_time('mysql')
+                    'joined_at' => current_time('mysql')
                 ],
-                ['%d', '%d', '%s', '%s', '%d', '%s', '%s']
+                ['%d', '%d', '%s', '%s']
             );
         }
         
@@ -451,17 +471,13 @@ class QL_User {
     public function remove_user_from_project($user_id, $project_id) {
         global $wpdb;
         
-        $result = $wpdb->update(
+        // Excluir a linha: as verificações de acesso consideram membro quem está na tabela
+        $result = $wpdb->delete(
             $wpdb->prefix . 'ql_project_members',
-            [
-                'status' => 'inactive',
-                'updated_at' => current_time('mysql')
-            ],
             [
                 'user_id' => $user_id,
                 'project_id' => $project_id
             ],
-            ['%s', '%s'],
             ['%d', '%d']
         );
         
@@ -485,7 +501,7 @@ class QL_User {
         // Verificar se é membro do projeto
         $is_member = $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->prefix}ql_project_members 
-             WHERE user_id = %d AND project_id = %d AND status = 'active'",
+             WHERE user_id = %d AND project_id = %d",
             $user_id, $project_id
         ));
         

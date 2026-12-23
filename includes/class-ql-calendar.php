@@ -71,7 +71,7 @@ class QL_Calendar {
                 t.due_date,
                 t.status,
                 t.priority,
-                t.time_estimate,
+                t.estimated_hours,
                 t.created_at,
                 p.name as project_name,
                 p.id as project_id,
@@ -134,7 +134,7 @@ class QL_Calendar {
                 'project_name' => $task['project_name'],
                 'project_id' => $task['project_id'],
                 'assigned_user' => $task['assigned_user_name'],
-                'time_estimate' => $task['time_estimate'],
+                'time_estimate' => $task['estimated_hours'],
                 'created_at' => $task['created_at']
             ]
         ];
@@ -342,6 +342,21 @@ class QL_Calendar {
     }
     
     /**
+     * Usuário atual pode alterar o evento? (quem criou ou quem edita conteúdo alheio)
+     */
+    private function current_user_can_change_event($event_id) {
+        global $wpdb;
+        
+        $created_by = $wpdb->get_var($wpdb->prepare(
+            "SELECT created_by FROM {$wpdb->prefix}ql_calendar_events WHERE id = %d",
+            $event_id
+        ));
+        
+        return $created_by !== null
+            && (intval($created_by) === get_current_user_id() || current_user_can('edit_others_posts'));
+    }
+    
+    /**
      * AJAX: Criar evento personalizado
      */
     public function ajax_create_calendar_event() {
@@ -363,6 +378,10 @@ class QL_Calendar {
             'color' => $_POST['color'] ?? '#007bff',
             'project_id' => $_POST['project_id'] ?? null
         ];
+        
+        if (!empty($event_data['project_id']) && !QL_Project::current_user_is_member(intval($event_data['project_id']))) {
+            wp_send_json_error('Sem acesso a este projeto', 403);
+        }
         
         if (empty($event_data['title']) || empty($event_data['event_date'])) {
             wp_send_json_error('Título e data são obrigatórios');
@@ -395,6 +414,10 @@ class QL_Calendar {
             wp_send_json_error('ID do evento é obrigatório');
         }
         
+        if (!$this->current_user_can_change_event($event_id)) {
+            wp_send_json_error('Sem permissão para alterar este evento', 403);
+        }
+        
         $event_data = [
             'title' => $_POST['title'] ?? '',
             'description' => $_POST['description'] ?? '',
@@ -407,6 +430,10 @@ class QL_Calendar {
             'color' => $_POST['color'] ?? '#007bff',
             'project_id' => $_POST['project_id'] ?? null
         ];
+        
+        if (!empty($event_data['project_id']) && !QL_Project::current_user_is_member(intval($event_data['project_id']))) {
+            wp_send_json_error('Sem acesso a este projeto', 403);
+        }
         
         $result = $this->update_custom_event($event_id, $event_data);
         
@@ -430,6 +457,10 @@ class QL_Calendar {
         $event_id = intval($_POST['event_id'] ?? 0);
         if (!$event_id) {
             wp_send_json_error('ID do evento é obrigatório');
+        }
+        
+        if (!$this->current_user_can_change_event($event_id)) {
+            wp_send_json_error('Sem permissão para alterar este evento', 403);
         }
         
         $result = $this->delete_custom_event($event_id);
@@ -871,11 +902,6 @@ class QL_Calendar {
         // Integração com The Events Calendar plugin
         if (class_exists('Tribe__Events__Main')) {
             $synced_count += $this->sync_tribe_events();
-        }
-        
-        // Integração com Event Organiser plugin
-        if (function_exists('eo_get_events')) {
-            $synced_count += $this->sync_event_organiser_events();
         }
         
         // Integração com eventos nativos do WordPress (posts customizados)

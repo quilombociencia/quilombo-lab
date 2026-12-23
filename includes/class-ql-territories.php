@@ -177,9 +177,17 @@ class QL_Territories {
      * Criar território mundo e comunidade mundial padrão
      */
     private function create_default_world_territory_and_community() {
-        $this->create_world_territory();
-        $this->create_world_community();
+        if (get_option('ql_world_defaults_created')) {
+            return;
+        }
+        
+        $territory_id = $this->create_world_territory();
+        $community_id = $this->create_world_community();
         $this->create_world_territory_for_collectives(); // Manter para coletivos específicos
+        
+        if ($territory_id && !is_wp_error($territory_id) && $community_id) {
+            update_option('ql_world_defaults_created', true);
+        }
     }
     
     /**
@@ -379,19 +387,38 @@ class QL_Territories {
     }
     
     /**
+     * Guardar as coordenadas do núcleo nos metadados da instância
+     */
+    private function save_nucleo_coordinates($nucleo) {
+        global $wpdb;
+        
+        $metadata = json_decode($nucleo->metadata ?: '{}', true) ?: [];
+        $metadata['lat'] = (float) $nucleo->lat;
+        $metadata['lng'] = (float) $nucleo->lng;
+        
+        $wpdb->update(
+            $wpdb->prefix . 'ql_instances',
+            ['metadata' => wp_json_encode($metadata)],
+            ['id' => $nucleo->id],
+            ['%s'],
+            ['%d']
+        );
+    }
+    
+    /**
      * Obter núcleos do coletivo que possuem endereço físico
      */
     private function get_nucleos_with_address($coletivo_id) {
         global $wpdb;
         
         $nucleos = $wpdb->get_results($wpdb->prepare("
-            SELECT i.*, im.endereco_fisico, im.lat, im.lng
+            SELECT i.*, i.name AS nome, i.physical_address AS endereco_fisico,
+                JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lat')) AS lat, JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lng')) AS lng
             FROM {$wpdb->prefix}ql_instances i
-            LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
             WHERE i.parent_instance_id = %d
             AND i.type = 'nucleo'
             AND i.status = 'active'
-            AND (im.endereco_fisico IS NOT NULL AND im.endereco_fisico != '')
+            AND i.physical_address IS NOT NULL AND i.physical_address != ''
             ORDER BY i.created_at ASC
         ", $coletivo_id));
         
@@ -406,13 +433,7 @@ class QL_Territories {
                     $nucleo->lng = $geocoding_results[0]['lon'];
                     
                     // Salvar coordenadas para próxima vez
-                    $wpdb->update(
-                        $wpdb->prefix . 'ql_instance_meta',
-                        ['lat' => $nucleo->lat, 'lng' => $nucleo->lng],
-                        ['instance_id' => $nucleo->id],
-                        ['%f', '%f'],
-                        ['%d']
-                    );
+                    $this->save_nucleo_coordinates($nucleo);
                 }
             }
             
@@ -1025,7 +1046,12 @@ class QL_Territories {
             wp_send_json_error(__('Sem permissão', 'quilombo-lab'));
         }
         
-        update_post_meta($territory_id, '_territory_bounds', $bounds);
+        $decoded = is_string($bounds) ? json_decode(wp_unslash($bounds), true) : null;
+        if (!is_array($decoded)) {
+            wp_send_json_error(__('Limites inválidos', 'quilombo-lab'));
+        }
+        
+        update_post_meta($territory_id, '_territory_bounds', wp_slash(wp_json_encode($decoded)));
         
         wp_send_json_success(__('Limites salvos!', 'quilombo-lab'));
     }
@@ -1182,7 +1208,7 @@ class QL_Territories {
                     'compare' => '!='
                 ]
             ],
-            'fields' => ['ID', 'display_name', 'user_email']
+            'fields' => ['ID', 'display_name']
         ]);
 
         $users_data = [];
@@ -1204,34 +1230,34 @@ class QL_Territories {
                 continue;
             }
 
-            // Obter dados adicionais
-            $user_address = get_user_meta($user->ID, 'user_address', true);
-            $user_territory_id = get_user_meta($user->ID, 'user_territory_id', true);
-            $territory_name = $user_territory_id ? get_the_title($user_territory_id) : '';
-
-            // Obter avatar
-            $avatar_url = get_avatar_url($user->ID, ['size' => 32]);
-
-            // Dados básicos para todos
+            $is_current_user = intval($user->ID) === $current_user_id;
+            $see_exact = $is_current_user || current_user_can('manage_options');
+            
+            // Posição exata só para a própria pessoa e administradores.
+            // Demais: ~1 km para usuários logados, ~11 km para visitantes.
+            $precision = $is_logged_in ? 2 : 1;
+            
+            $territory_id = intval(get_user_meta($user->ID, 'user_territory_id', true));
+            
             $user_data = [
-                'id' => $user->ID,
-                'lat' => $lat,
-                'lng' => $lng,
-                'is_current_user' => ($user->ID === $current_user_id),
-                'territory_id' => $user_territory_id ? intval($user_territory_id) : null
+                'lat' => $see_exact ? $lat : round($lat, $precision),
+                'lng' => $see_exact ? $lng : round($lng, $precision),
+                'is_current_user' => $is_current_user,
+                'territory_id' => $territory_id ?: null,
+                'territory' => $territory_id ? get_the_title($territory_id) : ''
             ];
-
-            // Dados adicionais apenas para usuários logados
+            
             if ($is_logged_in) {
+                $user_data['id'] = intval($user->ID);
                 $user_data['name'] = $user->display_name;
-                $user_data['address'] = $user_address;
-                $user_data['territory'] = $territory_name;
-                $user_data['avatar'] = $avatar_url;
+                $user_data['avatar'] = get_avatar_url($user->ID, ['size' => 32]);
                 $user_data['profile_url'] = get_author_posts_url($user->ID);
             } else {
-                // Para não logados, mostrar apenas iniciais
-                $user_data['name'] = $this->get_user_initials($user->display_name);
-                $user_data['territory'] = $territory_name;
+                $user_data['name'] = __('Integrante', 'quilombo-lab');
+            }
+            
+            if ($see_exact) {
+                $user_data['address'] = get_user_meta($user->ID, 'user_address', true);
             }
 
             $users_data[] = $user_data;
@@ -1245,25 +1271,6 @@ class QL_Territories {
         ];
 
         wp_send_json_success($response);
-    }
-
-    /**
-     * Obter iniciais do nome do usuário
-     *
-     * @param string $name Nome completo
-     * @return string Iniciais (até 2 letras)
-     */
-    private function get_user_initials($name) {
-        $parts = explode(' ', trim($name));
-        $initials = '';
-
-        if (count($parts) >= 2) {
-            $initials = mb_strtoupper(mb_substr($parts[0], 0, 1) . mb_substr(end($parts), 0, 1));
-        } else {
-            $initials = mb_strtoupper(mb_substr($name, 0, 2));
-        }
-
-        return $initials;
     }
 
     /**
@@ -1426,9 +1433,9 @@ class QL_Territories {
         global $wpdb;
         
         $nucleo = $wpdb->get_row($wpdb->prepare("
-            SELECT i.*, im.endereco_fisico, im.lat, im.lng
+            SELECT i.*, i.name AS nome, i.physical_address AS endereco_fisico,
+                JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lat')) AS lat, JSON_UNQUOTE(JSON_EXTRACT(i.metadata, '$.lng')) AS lng
             FROM {$wpdb->prefix}ql_instances i
-            LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
             WHERE i.id = %d AND i.type = 'nucleo' AND i.status = 'active'
         ", $nucleo_id));
         
@@ -1444,13 +1451,7 @@ class QL_Territories {
                 $nucleo->lng = $geocoding_results[0]['lon'];
                 
                 // Salvar coordenadas
-                $wpdb->update(
-                    $wpdb->prefix . 'ql_instance_meta',
-                    ['lat' => $nucleo->lat, 'lng' => $nucleo->lng],
-                    ['instance_id' => $nucleo_id],
-                    ['%f', '%f'],
-                    ['%d']
-                );
+                $this->save_nucleo_coordinates($nucleo);
             }
         }
         
@@ -1497,9 +1498,8 @@ class QL_Territories {
             // Obter dados do núcleo
             global $wpdb;
             $nucleo = $wpdb->get_row($wpdb->prepare("
-                SELECT i.nome, im.endereco_fisico 
+                SELECT i.name AS nome, i.physical_address AS endereco_fisico 
                 FROM {$wpdb->prefix}ql_instances i
-                LEFT JOIN {$wpdb->prefix}ql_instance_meta im ON i.id = im.instance_id
                 WHERE i.id = %d
             ", $nucleo_id));
             
@@ -2981,7 +2981,7 @@ class QL_Territories {
      */
     private function get_available_instances() {
         if (class_exists('QL_Instances')) {
-            return QL_Instances::get_all_instances();
+            return QL_Instances::get_instance()->get_all_instances();
         }
 
         return [];

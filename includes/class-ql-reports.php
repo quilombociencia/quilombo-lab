@@ -48,9 +48,9 @@ class QL_Reports {
                 COUNT(CASE WHEN t.status = 'in_progress' THEN 1 END) as active_tasks,
                 COUNT(CASE WHEN t.status = 'open' THEN 1 END) as pending_tasks,
                 COUNT(CASE WHEN t.due_date < NOW() AND t.status != 'completed' THEN 1 END) as overdue_tasks,
-                AVG(CASE WHEN t.status = 'completed' THEN t.time_estimate ELSE NULL END) as avg_completion_time,
-                SUM(t.time_estimate) as total_estimated_time,
-                SUM(CASE WHEN t.status = 'completed' THEN t.time_estimate ELSE 0 END) as completed_time
+                AVG(CASE WHEN t.status = 'completed' THEN t.estimated_hours ELSE NULL END) as avg_completion_time,
+                SUM(t.estimated_hours) as total_estimated_time,
+                SUM(CASE WHEN t.status = 'completed' THEN t.estimated_hours ELSE 0 END) as completed_time
             FROM {$projects_table} p
             LEFT JOIN {$tasks_table} t ON p.id = t.project_id
             WHERE p.created_at BETWEEN %s AND %s
@@ -131,7 +131,7 @@ class QL_Reports {
                 COUNT(CASE WHEN t.due_date < NOW() AND t.status != 'completed' THEN 1 END) as overdue_tasks,
                 AVG(CASE WHEN t.status = 'completed' THEN 
                     DATEDIFF(t.updated_at, t.created_at) ELSE NULL END) as avg_completion_days,
-                SUM(t.time_estimate) as total_estimated_hours
+                SUM(t.estimated_hours) as total_estimated_hours
             FROM {$users_table} u
             LEFT JOIN {$tasks_table} t ON u.ID = t.assigned_user_id 
                 AND t.created_at BETWEEN %s AND %s
@@ -201,7 +201,7 @@ class QL_Reports {
                 t.priority,
                 p.name as project_name,
                 COUNT(*) as task_count,
-                AVG(t.time_estimate) as avg_time_estimate,
+                AVG(t.estimated_hours) as avg_time_estimate,
                 COUNT(CASE WHEN t.due_date < NOW() THEN 1 END) as overdue_count
             FROM {$tasks_table} t
             LEFT JOIN {$projects_table} p ON t.project_id = p.id
@@ -209,7 +209,7 @@ class QL_Reports {
             GROUP BY t.status, t.priority, p.name
             ORDER BY p.name, 
                 FIELD(t.status, 'open', 'in_progress', 'review', 'completed'),
-                FIELD(t.priority, 4, 3, 2, 1)
+                FIELD(t.priority, 'urgent', 'high', 'normal', 'low')
         ", $date_from, $date_to);
         
         $results = $wpdb->get_results($query, ARRAY_A);
@@ -242,7 +242,7 @@ class QL_Reports {
         
         // Obter total de story points/horas estimadas no início do sprint
         $total_estimate_query = $wpdb->prepare("
-            SELECT SUM(time_estimate) as total_estimate
+            SELECT SUM(estimated_hours) as total_estimate
             FROM {$tasks_table}
             WHERE project_id = %d AND created_at <= %s
         ", $project_id, $sprint_start);
@@ -253,7 +253,7 @@ class QL_Reports {
         $daily_completion_query = $wpdb->prepare("
             SELECT 
                 DATE(updated_at) as completion_date,
-                SUM(time_estimate) as completed_estimate
+                SUM(estimated_hours) as completed_estimate
             FROM {$tasks_table}
             WHERE project_id = %d 
                 AND status = 'completed'

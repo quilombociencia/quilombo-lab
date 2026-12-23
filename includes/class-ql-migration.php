@@ -555,8 +555,8 @@ class QL_Migration {
     
     private function map_task_priority($priority) {
         // Mapear prioridades do Kanboard (0=default, 1=low, 2=normal, 3=high, 4=urgent)
-        $priority_map = [0 => 2, 1 => 1, 2 => 2, 3 => 3, 4 => 4];
-        return $priority_map[$priority] ?? 2;
+        $priority_map = [0 => 'normal', 1 => 'low', 2 => 'normal', 3 => 'high', 4 => 'urgent'];
+        return $priority_map[$priority] ?? 'normal';
     }
     
     private function map_task_color($color_id) {

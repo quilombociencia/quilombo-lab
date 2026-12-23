@@ -5,6 +5,35 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-22
+
+### Adicionado
+- Cada grupo criado em uma trilha do Moodle vira um círculo do projeto, com os membros sincronizados a cada 15 minutos
+
+### Corrigido
+- Projeto com vários círculos ativa com qualquer círculo completo e só fica inativo quando não resta nenhum
+
+## [1.2.0] - 2026-12-22
+
+### Segurança
+- Login por SSO desativado e sessões antigas invalidadas
+- Permissão exigida em todas as ações AJAX; votos validados; localização exata só para a própria pessoa e administradores
+
+### Banco de dados
+- Esquema único em `QL_Database::get_schema()`, com migração automática para a versão 1.1.0 (**faça backup antes de atualizar**)
+- Tabelas criadas só na instalação ou atualização, pelo hook `ql_install_tables`
+
+### Corrigido
+- Limpeza de exemplos só apaga tarefas `DEMO-nnn`
+- Ativação de projetos, exclusão e busca de tarefas, modo assembleia e grafo de governança
+
+### Desempenho
+- Fim das alterações de tabela, regravação de usuários e chamada ao Moodle a cada visita
+- Scripts do admin só nas páginas do plugin; `vis-network` fixado na versão 9.1.6
+
+### Removido
+- `assets/js/deprecated/`, `test-final-modals.js` e `class-ql-task.php.backup`
+
 ## [1.1.1-production] - 2025-10-27
 
 ### 📚 Documentação

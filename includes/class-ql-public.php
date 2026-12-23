@@ -558,7 +558,18 @@ class QL_Public {
      * Sincronizar arquivamento - remover post público
      */
     public function sync_public_post_on_archive($project_id) {
-        $this->remove_public_post($project_id);
+        // Arquivar é reversível: o post vira rascunho em vez de ser apagado
+        $posts = get_posts([
+            'post_type' => 'ql_public_project',
+            'meta_key' => '_ql_project_id',
+            'meta_value' => $project_id,
+            'post_status' => 'publish',
+            'numberposts' => -1
+        ]);
+        
+        foreach ($posts as $post) {
+            wp_update_post(['ID' => $post->ID, 'post_status' => 'draft']);
+        }
     }
     
     /**
