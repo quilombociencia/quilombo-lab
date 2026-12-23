@@ -11,12 +11,20 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 - O círculo de um grupo excluído no Moodle é arquivado: sai das listas e das contagens, mas mantém membros e histórico. Se o grupo voltar a aparecer, o círculo é restaurado
 - Cada projeto público tem uma única página, em `lab/projeto/<projeto>/`; os endereços antigos redirecionam
 - Projetos inativos ou em formação não aparecem para visitantes, nem os nomes das pessoas na linha do tempo
+- Inscrições e papéis das trilhas são sincronizados com os projetos a cada 15 minutos
+- Quem deixa a trilha sai do projeto, exceto o dono, quem entrou por outro caminho e quem teve o papel alterado no WordPress
+- Papéis de Orientação, Documentação e Gestão vindos do Moodle só entram quando um administrador sincroniza
+- Guias gerenciam apenas os círculos dos seus projetos
 
 ### Corrigido
 - A imagem da trilha do Moodle aparece na página do projeto e no laboratório, e acompanha trocas feitas no Moodle
 - Editar um projeto não apaga mais a sua página pública
 - A sincronização não altera mais a data de criação do projeto
 - O token do Moodle não é mais gravado no log nem no banco ao importar imagens
+- A leitura de inscritos e papéis do Moodle, que falhava com "Invalid parameter value"
+- Importar um papel não o envia de volta ao Moodle, e retirá-lo no WordPress não cancela mais a inscrição no curso
+- Professores e gestores da trilha recebem permissão de editar o projeto
+- Salvar o perfil não apaga mais as permissões dos papéis
 
 ## [1.3.0] - 2026-12-22
 

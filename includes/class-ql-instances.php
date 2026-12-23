@@ -1178,6 +1178,26 @@ class QL_Instances {
     }
     
     /**
+     * Administração, ou guia do próprio projeto (o papel de uma trilha não vale para os círculos de outra)
+     */
+    private function current_user_can_manage_circle($instance_id) {
+        if (current_user_can('manage_options')) {
+            return true;
+        }
+        
+        $circle = $this->get_instance_by_id($instance_id);
+        if (!$circle || !current_user_can('ql_manage_circulos')) {
+            return false;
+        }
+        
+        $roles = QL_Organizational_Roles::get_instance();
+        $user_id = get_current_user_id();
+        
+        return $roles->user_has_role($user_id, 'guia', 'global')
+            || (!empty($circle->project_id) && $roles->user_has_role($user_id, 'guia', 'project', $circle->project_id));
+    }
+    
+    /**
      * AJAX - Adicionar membro
      */
     public function ajax_add_member() {
@@ -1185,7 +1205,7 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
-        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+        if (!$this->current_user_can_manage_circle(intval($_POST['instance_id'] ?? 0))) {
             wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
@@ -1210,7 +1230,7 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
-        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+        if (!$this->current_user_can_manage_circle(intval($_POST['instance_id'] ?? 0))) {
             wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
