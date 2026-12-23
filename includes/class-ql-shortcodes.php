@@ -40,7 +40,7 @@ class QL_Shortcodes {
     public function dashboard_shortcode($atts) {
         $atts = shortcode_atts([
             'mostrar' => 'todos', // todos, meus, publicos
-            'limite' => 10
+            'limite' => 0 // 0: sem limite
         ], $atts);
 
         // Projeto sem página pública própria, aberto por quem tem acesso
@@ -89,7 +89,7 @@ class QL_Shortcodes {
     public function projects_shortcode($atts) {
         $atts = shortcode_atts([
             'mostrar' => 'todos',
-            'limite' => 12,
+            'limite' => 0, // 0: sem limite
             'colunas' => 3,
             'mostrar_meta' => 'sim'
         ], $atts);
@@ -222,7 +222,7 @@ class QL_Shortcodes {
 
         $atts = shortcode_atts([
             'status' => 'todos',
-            'limite' => 10
+            'limite' => 0 // 0: sem limite
         ], $atts);
 
         $user_id = get_current_user_id();
@@ -716,14 +716,14 @@ class QL_Shortcodes {
         $sql = "SELECT {$columns}
                 FROM {$wpdb->prefix}ql_projects p
                 WHERE {$where}
-                ORDER BY p.created_at DESC
-                LIMIT %d";
+                ORDER BY p.created_at DESC";
 
-        $params[] = intval($atts['limite']);
+        if ((int) $atts['limite'] > 0) {
+            $sql .= ' LIMIT %d';
+            $params[] = (int) $atts['limite'];
+        }
 
-        $results = $wpdb->get_results($wpdb->prepare($sql, $params));
-
-        return $results;
+        return $wpdb->get_results($params ? $wpdb->prepare($sql, $params) : $sql);
     }
 
     private function get_project_by_id($id) {
@@ -766,11 +766,13 @@ class QL_Shortcodes {
                 LEFT JOIN {$wpdb->prefix}ql_project_members pm ON p.id = pm.project_id AND pm.user_id = %d
                 WHERE {$where}
                 GROUP BY p.id
-                ORDER BY p.created_at DESC
-                LIMIT %d";
+                ORDER BY p.created_at DESC";
 
         $params = array_merge([$user_id], $params);
-        $params[] = intval($atts['limite']);
+        if ((int) $atts['limite'] > 0) {
+            $sql .= ' LIMIT %d';
+            $params[] = (int) $atts['limite'];
+        }
 
         return $wpdb->get_results($wpdb->prepare($sql, $params));
     }
