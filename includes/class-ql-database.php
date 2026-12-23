@@ -170,10 +170,12 @@ class QL_Database {
                 KEY task_id (task_id)",
             
             // Quem sai do projeto tem a linha excluída: existir aqui significa ser membro
+            // moodle_role: papel dado pela inscrição na trilha; NULL para quem entrou de outra forma
             'ql_project_members' => "id bigint(20) NOT NULL AUTO_INCREMENT,
                 project_id bigint(20) NOT NULL,
                 user_id bigint(20) NOT NULL,
                 role varchar(50) DEFAULT 'member',
+                moodle_role varchar(50) NULL,
                 permissions longtext,
                 joined_at timestamp DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY  (id),

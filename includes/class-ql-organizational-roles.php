@@ -369,29 +369,34 @@ class QL_Organizational_Roles {
         $user = get_user_by('id', $user_id);
         if (!$user) return;
         
-        // Remover todas as capabilities organizativas primeiro
-        foreach (self::ORGANIZATIONAL_ROLES as $role_data) {
-            foreach ($role_data['capabilities'] as $cap) {
-                $user->remove_cap($cap);
-            }
-        }
-        
         // Buscar papéis ativos do usuário
-        $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
-        $active_roles = $wpdb->get_results($wpdb->prepare(
-            "SELECT DISTINCT role_key FROM $table_name 
+        $active_roles = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT role_key FROM {$wpdb->prefix}ql_user_organizational_roles 
              WHERE user_id = %d AND is_active = 1",
             $user_id
         ));
         
-        // Aplicar capabilities dos papéis ativos
-        foreach ($active_roles as $role) {
-            $this->apply_role_capabilities($user_id, $role->role_key, true);
+        // Capabilities básicas de participante para todos os usuários cadastrados
+        $active_roles[] = 'participante';
+        
+        $granted = [];
+        foreach (self::ORGANIZATIONAL_ROLES as $role_key => $role_data) {
+            if (in_array($role_key, $active_roles, true)) {
+                $granted = array_merge($granted, $role_data['capabilities']);
+            }
         }
         
-        // Garantir capabilities básicas de participante para todos os usuários cadastrados
-        foreach (self::ORGANIZATIONAL_ROLES['participante']['capabilities'] as $cap) {
-            $user->add_cap($cap);
+        // Gravar só as diferenças, sempre no mesmo objeto: outro WP_User sobrescreveria estas mudanças
+        foreach (self::ORGANIZATIONAL_ROLES as $role_data) {
+            foreach ($role_data['capabilities'] as $cap) {
+                if (in_array($cap, $granted, true)) {
+                    if (empty($user->caps[$cap])) {
+                        $user->add_cap($cap);
+                    }
+                } elseif (isset($user->caps[$cap])) {
+                    $user->remove_cap($cap);
+                }
+            }
         }
     }
     

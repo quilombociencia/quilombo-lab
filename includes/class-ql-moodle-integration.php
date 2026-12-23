@@ -51,6 +51,7 @@ class QL_Moodle_Integration {
         
         // Grupos das trilhas viram círculos dos projetos: verificação frequente e leve
         add_filter('cron_schedules', [$this, 'add_cron_schedules']);
+        add_action('ql_moodle_groups_sync', [$this, 'sync_enrolments'], 5);
         add_action('ql_moodle_groups_sync', [$this, 'sync_instances_from_moodle']);
         
         // Hook para sincronização automática de instâncias quando configurações são atualizadas
@@ -762,6 +763,8 @@ class QL_Moodle_Integration {
             throw new Exception('Erro ao buscar cursos do Moodle');
         }
         
+        $courses = $this->add_course_images($courses);
+        
         // Verificar se conseguimos acessar o curso principal (ID 1)
         $site_course_accessible = $this->check_site_course_access();
         
@@ -781,6 +784,31 @@ class QL_Moodle_Integration {
         }
         
         // Se tem acesso ao curso principal, retornar todos os cursos
+        return $courses;
+    }
+    
+    /**
+     * core_course_get_courses não informa a imagem da trilha: buscar em outra função.
+     * Se a busca falhar, 'overviewfiles' fica ausente e a imagem atual do projeto é mantida.
+     */
+    private function add_course_images($courses) {
+        try {
+            $response = $this->call_moodle_api('core_course_get_courses_by_field', [
+                'field' => 'ids',
+                'value' => implode(',', array_column($courses, 'id'))
+            ]);
+        } catch (Exception $e) {
+            error_log('QL Moodle: Não foi possível buscar as imagens das trilhas: ' . $e->getMessage());
+            return $courses;
+        }
+        
+        $files = array_column($response['courses'] ?? [], 'overviewfiles', 'id');
+        foreach ($courses as &$course) {
+            if (isset($files[$course['id']])) {
+                $course['overviewfiles'] = $files[$course['id']];
+            }
+        }
+        
         return $courses;
     }
     
@@ -1366,7 +1394,12 @@ class QL_Moodle_Integration {
             
             $response = $this->make_request($params);
             
-            return $response ?: [];
+            // Lista vazia significa que não há grupos, e isso arquiva círculos: só aceitar uma lista de verdade
+            if (!is_array($response)) {
+                throw new Exception('Resposta inválida do Moodle ao listar os grupos');
+            }
+            
+            return $response;
             
         } catch (Exception $e) {
             error_log('QL Moodle: Erro ao buscar grupos do curso: ' . $e->getMessage());
@@ -1688,7 +1721,7 @@ class QL_Moodle_Integration {
         // Nome do projeto - se for curso principal, usar nome especial
         $is_virtual = isset($course['_is_virtual_site_course']);
         $project_name = $is_site_course ? 'Projeto do Coletivo - ' . $course['fullname'] : $course['fullname'];
-        $project_slug = $is_site_course ? 'projeto-coletivo' : sanitize_title($course['shortname']);
+        $project_slug = QL_Project::get_instance()->generate_unique_slug($is_site_course ? 'projeto-coletivo' : $course['shortname']);
         
         // Adicionar indicação se é curso virtual (acesso limitado)
         if ($is_virtual && $is_site_course) {
@@ -1753,7 +1786,7 @@ class QL_Moodle_Integration {
         
         // Verificar se o tipo de trilha mudou
         $current_project = $wpdb->get_row($wpdb->prepare(
-            "SELECT settings FROM {$wpdb->prefix}ql_projects WHERE id = %d",
+            "SELECT settings, featured_image_id FROM {$wpdb->prefix}ql_projects WHERE id = %d",
             $project_id
         ));
         
@@ -1772,14 +1805,15 @@ class QL_Moodle_Integration {
                 'moodle_course_id' => $course['id'],
                 'auto_sync' => true
             ])),
-            'created_at' => current_time('mysql')
+            'updated_at' => current_time('mysql'),
+            'featured_image_id' => $this->get_updated_project_image($course, (int) ($current_project->featured_image_id ?? 0))
         ];
         
         $result = $wpdb->update(
             $wpdb->prefix . 'ql_projects',
             $update_data,
             ['id' => $project_id],
-            ['%s', '%s', '%s', '%s', '%s', '%s', '%s'],
+            ['%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d'],
             ['%d']
         );
         
@@ -1797,6 +1831,8 @@ class QL_Moodle_Integration {
         if ($trilha_type === 'criacao') {
             $this->check_and_update_creation_boards_with_old_template($project_id);
         }
+        
+        QL_Public::get_instance()->sync_public_post_on_update($project_id);
         
         return $project_id;
     }
@@ -2197,35 +2233,6 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Garantir que a tabela de mapeamento de usuários existe
-     */
-    private function ensure_user_mappings_table() {
-        global $wpdb;
-        
-        $table_name = $wpdb->prefix . 'ql_user_mappings';
-        $charset_collate = $wpdb->get_charset_collate();
-        
-        $sql = "CREATE TABLE IF NOT EXISTS $table_name (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            wp_user_id bigint(20) NOT NULL,
-            moodle_user_id bigint(20) NULL,
-            gc_user_id bigint(20) NULL,
-            email varchar(255) NOT NULL,
-            sync_status varchar(50) DEFAULT 'active',
-            last_sync datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY wp_user_id (wp_user_id),
-            UNIQUE KEY email (email),
-            KEY moodle_user_id (moodle_user_id),
-            KEY sync_status (sync_status)
-        ) $charset_collate;";
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-        dbDelta($sql);
-    }
-    
-    /**
      * Verificar se um curso é coletivo
      */
     private function is_collective_course($course_id) {
@@ -2253,8 +2260,6 @@ class QL_Moodle_Integration {
         $synced_count = 0;
         $errors = [];
         
-        error_log("QL Moodle: Sincronizando todos os usuários WordPress para o projeto coletivo {$project_id}");
-        
         foreach ($all_users as $user) {
             try {
                 // Determinar role baseado no papel do WordPress
@@ -2265,7 +2270,6 @@ class QL_Moodle_Integration {
                 
                 if ($result !== false) {
                     $synced_count++;
-                    error_log("QL Moodle: Usuário WordPress {$user->ID} ({$user->user_email}) adicionado ao projeto coletivo como {$ql_role}");
                 }
             } catch (Exception $e) {
                 $error_msg = "Erro ao sincronizar usuário WordPress {$user->user_email}: " . $e->getMessage();
@@ -2273,8 +2277,6 @@ class QL_Moodle_Integration {
                 error_log("QL Moodle: " . $error_msg);
             }
         }
-        
-        error_log("QL Moodle: Sincronização de usuários WordPress concluída - {$synced_count} membros adicionados ao projeto coletivo");
         
         return [
             'synced_count' => $synced_count,
@@ -2314,131 +2316,127 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Buscar participantes de um curso específico
+     * Buscar os inscritos ativos de um curso, com seus papéis.
+     * Lança exceção em caso de falha: quem chama não pode confundir erro com curso vazio.
      */
     public function get_course_participants($course_id) {
-        try {
-            // Parâmetros completos para garantir que todos os usuários sejam retornados
-            // Formato igual ao usado em get_course_enrolled_users_with_roles()
-            $response = $this->call_moodle_api('core_enrol_get_enrolled_users', [
-                'courseid' => $course_id,
-                'withcapability' => '',         // Vazio para buscar todos (sem filtro de capability)
-                'groupid' => 0,                 // 0 = todos os grupos
-                'onlyactive' => 0,              // 0 = incluir todos, não apenas ativos
-                'userfields' => 'id,username,firstname,lastname,email',
-                'limitfrom' => 0,               // Começar do primeiro usuário
-                'limitnumber' => 0              // 0 = sem limite, retorna TODOS os usuários
-            ]);
-
-            $count = is_array($response) ? count($response) : 0;
-            error_log("QL Moodle: Buscando participantes do curso {$course_id} - Retornados: {$count} usuários");
-
-            if (!$response || !is_array($response)) {
-                error_log("QL Moodle: Resposta vazia ou inválida para curso {$course_id}");
-                return [];
-            }
-            
-            $participants = [];
-            foreach ($response as $user) {
-                // Mapear dados básicos do usuário
-                $participant = [
-                    'moodle_user_id' => $user['id'],
-                    'username' => $user['username'] ?? '',
-                    'firstname' => $user['firstname'] ?? '',
-                    'lastname' => $user['lastname'] ?? '',
-                    'email' => $user['email'] ?? '',
-                    'roles' => []
-                ];
-                
-                // Extrair roles do usuário no curso
-                if (isset($user['roles'])) {
-                    foreach ($user['roles'] as $role) {
-                        $participant['roles'][] = [
-                            'roleid' => $role['roleid'],
-                            'shortname' => $role['shortname'] ?? '',
-                            'name' => $role['name'] ?? ''
-                        ];
-                    }
-                }
-                
-                $participants[] = $participant;
-            }
-            
-            return $participants;
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle: Erro ao buscar participantes do curso {$course_id}: " . $e->getMessage());
-            return [];
+        $response = $this->call_moodle_api('core_enrol_get_enrolled_users', [
+            'courseid' => (int) $course_id,
+            'options[0][name]' => 'onlyactive',
+            'options[0][value]' => 1,
+            'options[1][name]' => 'userfields',
+            'options[1][value]' => 'id,username,firstname,lastname,email,roles'
+        ]);
+        
+        if (!is_array($response)) {
+            throw new Exception('Resposta inválida ao buscar inscritos do curso ' . $course_id);
         }
-    }
-    
-    /**
-     * Sincronizar membros de um projeto baseado nos participantes da trilha Moodle
-     */
-    public function sync_project_members($project_id, $course_id) {
-        global $wpdb;
         
-        error_log("QL Moodle: Iniciando sincronização de membros - Projeto: {$project_id}, Curso: {$course_id}");
-        
-        // Buscar participantes do curso
-        $participants = $this->get_course_participants($course_id);
-        
-        if (empty($participants)) {
-            error_log("QL Moodle: Nenhum participante encontrado para o curso {$course_id}");
-            
-            // Se não encontramos participantes via API, tentar buscar todos os usuários WordPress com SAML2
-            // e adicioná-los como membros (para trilha coletiva)
-            $is_collective = $this->is_collective_course($course_id);
-            if ($is_collective) {
-                return $this->sync_all_saml_users_to_collective_project($project_id);
+        $participants = [];
+        foreach ($response as $user) {
+            // Conta de visitante do Moodle, presente na página inicial
+            if (($user['username'] ?? '') === 'guest') {
+                continue;
             }
             
-            return [
-                'synced_count' => 0,
-                'total_participants' => 0,
-                'errors' => ['Nenhum participante encontrado no curso Moodle']
+            $participants[] = [
+                'moodle_user_id' => (int) $user['id'],
+                'username' => $user['username'] ?? '',
+                'firstname' => $user['firstname'] ?? '',
+                'lastname' => $user['lastname'] ?? '',
+                'email' => $user['email'] ?? '',
+                'roles' => array_map(fn($role) => [
+                    'roleid' => (int) $role['roleid'],
+                    'shortname' => $role['shortname'] ?? '',
+                    'name' => $role['name'] ?? ''
+                ], $user['roles'] ?? [])
             ];
         }
         
-        $synced_count = 0;
-        $errors = [];
+        return $participants;
+    }
+    
+    /**
+     * Sincronizar membros e papéis de um projeto com os inscritos na trilha do Moodle
+     */
+    public function sync_project_members($project_id, $course_id) {
+        $participants = $this->get_course_participants($course_id);
+        $is_collective = $this->is_collective_course($course_id);
+        
+        if (empty($participants) && $is_collective) {
+            return $this->sync_all_saml_users_to_collective_project($project_id);
+        }
+        
+        $result = [
+            'synced_count' => 0,
+            'removed_count' => 0,
+            'total_participants' => count($participants),
+            'without_account' => 0,
+            'errors' => []
+        ];
+        
+        $enrolled = [];
+        $complete = !empty($participants);
         
         foreach ($participants as $participant) {
-            try {
-                // Encontrar usuário WordPress correspondente
-                $wp_user_id = $this->find_wp_user_by_moodle($participant['moodle_user_id'], $participant['email']);
-                
-                if ($wp_user_id) {
-                    // Mapear role Moodle para role QL
-                    $ql_role = $this->map_moodle_role_to_ql($participant['roles']);
-                    
-                    // Adicionar membro ao projeto
-                    $result = $this->add_project_member($project_id, $wp_user_id, $ql_role);
-                    
-                    if ($result !== false) {
-                        $synced_count++;
-                        error_log("QL Moodle: Usuário {$wp_user_id} ({$participant['email']}) adicionado ao projeto {$project_id} como {$ql_role}");
-                    }
-                } else {
-                    $error_msg = "Usuário Moodle {$participant['moodle_user_id']} ({$participant['email']}) não encontrado no WordPress";
-                    $errors[] = $error_msg;
-                    error_log("QL Moodle: " . $error_msg);
-                }
-            } catch (Exception $e) {
-                $error_msg = "Erro ao sincronizar usuário {$participant['email']}: " . $e->getMessage();
-                $errors[] = $error_msg;
-                error_log("QL Moodle: " . $error_msg);
+            $user_id = $this->find_wp_user_by_moodle($participant['moodle_user_id'], $participant['email']);
+            
+            if (!$user_id) {
+                // Entra no projeto quando tiver conta no WordPress
+                $result['without_account']++;
+                // Sem e-mail não dá para saber quem é: não concluir que alguém saiu
+                $complete = $complete && $participant['email'] !== '';
+                continue;
+            }
+            
+            $role = $this->map_moodle_role_to_ql($participant['roles']);
+            if ($is_collective && empty($participant['roles'])) {
+                // Na página inicial o Moodle não informa papéis
+                $role = $this->map_wp_role_to_ql(get_userdata($user_id)->roles);
+            }
+            
+            $enrolled[$user_id] = $participant;
+            
+            if ($this->add_project_member($project_id, $user_id, $role) === false) {
+                $result['errors'][] = "Não foi possível salvar o membro {$user_id} no projeto {$project_id}";
+            } else {
+                $result['synced_count']++;
             }
         }
         
-        // Log dos resultados
-        error_log("QL Moodle: Sincronização projeto {$project_id} concluída - {$synced_count} membros adicionados de " . count($participants) . " participantes, " . count($errors) . " erros");
+        if ($complete) {
+            $result['removed_count'] = $this->remove_unenrolled_members($project_id, array_keys($enrolled));
+        }
         
-        return [
-            'synced_count' => $synced_count,
-            'total_participants' => count($participants),
-            'errors' => $errors
-        ];
+        $result['roles'] = $this->import_participant_roles($course_id, $project_id, $enrolled, $complete);
+        
+        return $result;
+    }
+    
+    /**
+     * Retirar do projeto quem entrou pela trilha e não está mais inscrito.
+     * Ficam o dono do projeto, quem entrou de outra forma e quem teve o papel alterado no WordPress.
+     */
+    private function remove_unenrolled_members($project_id, $enrolled_ids) {
+        global $wpdb;
+        
+        $members = $wpdb->get_results($wpdb->prepare(
+            "SELECT pm.id, pm.user_id
+             FROM {$wpdb->prefix}ql_project_members pm
+             JOIN {$wpdb->prefix}ql_projects p ON p.id = pm.project_id
+             WHERE pm.project_id = %d AND pm.moodle_role IS NOT NULL
+               AND pm.role = pm.moodle_role AND pm.user_id <> COALESCE(p.owner_id, 0)",
+            $project_id
+        ));
+        
+        $removed = 0;
+        foreach ($members as $member) {
+            if (!in_array((int) $member->user_id, $enrolled_ids, true)) {
+                $removed += (int) $wpdb->delete($wpdb->prefix . 'ql_project_members', ['id' => $member->id], ['%d']);
+            }
+        }
+        
+        return $removed;
     }
     
     /**
@@ -2447,72 +2445,51 @@ class QL_Moodle_Integration {
     private function find_wp_user_by_moodle($moodle_user_id, $email) {
         global $wpdb;
         
-        // Garantir que a tabela existe antes de tentar usar
-        $this->ensure_user_mappings_table();
-        
         // Primeiro tentar pelo mapeamento existente
-        $wp_user_id = $wpdb->get_var($wpdb->prepare(
+        $wp_user_id = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT wp_user_id FROM {$wpdb->prefix}ql_user_mappings WHERE moodle_user_id = %d",
             $moodle_user_id
         ));
         
-        if ($wp_user_id && get_user_by('id', $wp_user_id)) {
+        if ($wp_user_id && get_userdata($wp_user_id)) {
             return $wp_user_id;
         }
         
-        // Fallback 1: buscar por email (usuários SAML2)
-        if (!empty($email)) {
-            $user = get_user_by('email', $email);
-            if ($user) {
-                // Criar/atualizar mapeamento para futura referência
-                $wpdb->replace(
-                    $wpdb->prefix . 'ql_user_mappings',
-                    [
-                        'wp_user_id' => $user->ID,
-                        'moodle_user_id' => $moodle_user_id,
-                        'email' => $email,
-                        'sync_status' => 'saml_auto_mapped',
-                        'last_sync' => current_time('mysql'),
-                        'created_at' => current_time('mysql')
-                    ]
-                );
-                
-                error_log("QL Moodle: Usuário SAML2 mapeado automaticamente - WP:{$user->ID} ← Moodle:{$moodle_user_id} ({$email})");
-                return $user->ID;
-            }
+        $user = $email !== '' ? get_user_by('email', $email) : false;
+        $status = 'saml_auto_mapped';
+        
+        if (!$user) {
+            $users = get_users(['meta_key' => 'moodle_user_id', 'meta_value' => $moodle_user_id, 'number' => 1]);
+            $user = $users[0] ?? null;
+            $status = 'meta_discovered';
         }
         
-        // Fallback 2: buscar por metadados do Moodle (se o user_sync tiver funcionado antes)
-        if ($moodle_user_id) {
-            $wp_user_id = $wpdb->get_var($wpdb->prepare(
-                "SELECT user_id FROM {$wpdb->prefix}usermeta WHERE meta_key = 'moodle_user_id' AND meta_value = %d LIMIT 1",
-                $moodle_user_id
-            ));
-            
-            if ($wp_user_id) {
-                $user = get_user_by('id', $wp_user_id);
-                if ($user) {
-                    // Atualizar mapeamento
-                    $wpdb->replace(
-                        $wpdb->prefix . 'ql_user_mappings',
-                        [
-                            'wp_user_id' => $user->ID,
-                            'moodle_user_id' => $moodle_user_id,
-                            'email' => $user->user_email,
-                            'sync_status' => 'meta_discovered',
-                            'last_sync' => current_time('mysql'),
-                            'created_at' => current_time('mysql')
-                        ]
-                    );
-                    
-                    error_log("QL Moodle: Usuário encontrado via meta - WP:{$user->ID} ← Moodle:{$moodle_user_id}");
-                    return $user->ID;
-                }
-            }
+        if (!$user) {
+            return false;
         }
         
-        error_log("QL Moodle: Usuário não encontrado - Moodle ID:{$moodle_user_id}, Email:{$email}");
-        return false;
+        // Completar o mapeamento sem perder os vínculos com outros sistemas
+        $mapping = [
+            'moodle_user_id' => $moodle_user_id,
+            'email' => $user->user_email,
+            'sync_status' => $status,
+            'last_sync' => current_time('mysql')
+        ];
+        $mapping_id = $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}ql_user_mappings WHERE wp_user_id = %d",
+            $user->ID
+        ));
+        
+        if ($mapping_id) {
+            $wpdb->update($wpdb->prefix . 'ql_user_mappings', $mapping, ['id' => $mapping_id]);
+        } else {
+            $wpdb->insert($wpdb->prefix . 'ql_user_mappings', $mapping + [
+                'wp_user_id' => $user->ID,
+                'created_at' => current_time('mysql')
+            ]);
+        }
+        
+        return (int) $user->ID;
     }
     
     /**
@@ -2522,9 +2499,9 @@ class QL_Moodle_Integration {
         // Mapeamento padrão de roles Moodle → QL
         $role_mapping = [
             'editingteacher' => 'manager',
-            'teacher' => 'moderator', 
+            'teacher' => 'coordinator',
             'coursecreator' => 'manager',
-            'manager' => 'admin',
+            'manager' => 'manager',
             'student' => 'member',
             'guest' => 'viewer'
         ];
@@ -2537,7 +2514,6 @@ class QL_Moodle_Integration {
             if (isset($role_mapping[$shortname])) {
                 $ql_role = $role_mapping[$shortname];
                 
-                // Hierarquia: admin > manager > moderator > member > viewer
                 if ($this->is_higher_role($ql_role, $highest_role)) {
                     $highest_role = $ql_role;
                 }
@@ -2551,7 +2527,7 @@ class QL_Moodle_Integration {
      * Verificar se uma role é hierarquicamente superior a outra
      */
     private function is_higher_role($role1, $role2) {
-        $hierarchy = ['admin', 'manager', 'moderator', 'member', 'viewer'];
+        $hierarchy = ['admin', 'manager', 'coordinator', 'moderator', 'member', 'viewer'];
         $pos1 = array_search($role1, $hierarchy);
         $pos2 = array_search($role2, $hierarchy);
         
@@ -2559,36 +2535,43 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Adicionar membro ao projeto
+     * Adicionar membro vindo do Moodle ou acompanhar a mudança do seu papel na trilha.
+     * Papel alterado no WordPress é preservado.
      */
     private function add_project_member($project_id, $user_id, $role) {
         global $wpdb;
         
-        // Verificar se já é membro
-        $existing = $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM {$wpdb->prefix}ql_project_members WHERE project_id = %d AND user_id = %d",
+        $table = $wpdb->prefix . 'ql_project_members';
+        $member = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, role, moodle_role FROM {$table} WHERE project_id = %d AND user_id = %d",
             $project_id, $user_id
         ));
         
-        if ($existing) {
-            // Atualizar role se necessário
-            return $wpdb->update(
-                $wpdb->prefix . 'ql_project_members',
-                ['role' => $role],
-                ['id' => $existing]
-            );
-        } else {
-            // Adicionar novo membro
-            return $wpdb->insert(
-                $wpdb->prefix . 'ql_project_members',
-                [
-                    'project_id' => $project_id,
-                    'user_id' => $user_id,
-                    'role' => $role,
-                    'joined_at' => current_time('mysql')
-                ]
-            );
+        if (!$member) {
+            return $wpdb->insert($table, [
+                'project_id' => $project_id,
+                'user_id' => $user_id,
+                'role' => $role,
+                'moodle_role' => $role,
+                'joined_at' => current_time('mysql')
+            ]);
         }
+        
+        if ($member->moodle_role === null) {
+            // Vínculo anterior ao registro de origem: assumir como do Moodle só se o papel for o mesmo.
+            // 'admin' e 'moderator' eram os nomes usados por versões anteriores.
+            $previous = ['admin' => 'manager', 'moderator' => 'coordinator'];
+            if ($member->role !== $role && ($previous[$member->role] ?? null) !== $role) {
+                return 0;
+            }
+            $data = ['role' => $role, 'moodle_role' => $role];
+        } elseif ($member->role === $member->moodle_role) {
+            $data = ['role' => $role, 'moodle_role' => $role];
+        } else {
+            $data = ['moodle_role' => $role];
+        }
+        
+        return $wpdb->update($table, $data, ['id' => $member->id]);
     }
     
     /**
@@ -2623,9 +2606,13 @@ class QL_Moodle_Integration {
             if ($result['success']) {
                 wp_send_json_success([
                     'message' => sprintf(
-                        'Sincronizados %d projetos. Total: %d membros adicionados, %d erros.',
+                        'Projetos: %d. Inscritos: %d. Retirados: %d. Sem conta no WordPress: %d. Papéis importados: %d. Papéis à espera de aprovação: %d. Erros: %d.',
                         $result['projects_processed'],
                         $result['total_members_synced'],
+                        $result['total_removed'],
+                        $result['without_account'],
+                        $result['roles_imported'],
+                        $result['roles_pending'],
                         count($result['errors'])
                     )
                 ]);
@@ -2639,9 +2626,23 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Sincronizar membros de todos os projetos Moodle existentes
+     * Sincronizar membros de todos os projetos Moodle existentes (botão do painel)
      */
     public function sync_all_project_members() {
+        $result = $this->sync_enrolments();
+        
+        // Após a sincronização, atualizar quadros de criação existentes
+        if ($result['success']) {
+            $this->update_existing_creation_boards();
+        }
+        
+        return $result;
+    }
+    
+    /**
+     * Sincronizar as inscrições e os papéis de todas as trilhas com os projetos
+     */
+    public function sync_enrolments() {
         global $wpdb;
         
         // Buscar todos os projetos que têm curso Moodle associado
@@ -2660,8 +2661,13 @@ class QL_Moodle_Integration {
         }
         
         $stats = [
+            'success' => true,
             'projects_processed' => 0,
             'total_members_synced' => 0,
+            'total_removed' => 0,
+            'without_account' => 0,
+            'roles_imported' => 0,
+            'roles_pending' => 0,
             'errors' => []
         ];
         
@@ -2669,36 +2675,27 @@ class QL_Moodle_Integration {
             try {
                 $result = $this->sync_project_members($project->project_id, $project->moodle_course_id);
                 
-                if ($result) {
-                    $stats['total_members_synced'] += $result['synced_count'];
-                    $stats['projects_processed']++;
-                    
-                    if (!empty($result['errors'])) {
-                        $stats['errors'] = array_merge($stats['errors'], $result['errors']);
-                    }
-                    
-                    error_log("QL Moodle: Projeto {$project->project_name} (ID: {$project->project_id}) - {$result['synced_count']} membros sincronizados");
-                }
-                
+                $stats['projects_processed']++;
+                $stats['total_members_synced'] += $result['synced_count'];
+                $stats['total_removed'] += $result['removed_count'] ?? 0;
+                $stats['without_account'] += $result['without_account'] ?? 0;
+                $stats['roles_imported'] += $result['roles']['imported'] ?? 0;
+                $stats['roles_pending'] += $result['roles']['pending'] ?? 0;
+                $stats['errors'] = array_merge($stats['errors'], $result['errors']);
             } catch (Exception $e) {
-                $error_msg = "Erro no projeto {$project->project_name}: " . $e->getMessage();
-                $stats['errors'][] = $error_msg;
-                error_log("QL Moodle: " . $error_msg);
+                $stats['errors'][] = "Erro no projeto {$project->project_name}: " . $e->getMessage();
             }
         }
         
-        // Log final
-        error_log("QL Moodle: Sincronização completa - {$stats['projects_processed']} projetos, {$stats['total_members_synced']} membros totais, " . count($stats['errors']) . " erros");
+        // A rotina roda a cada 15 minutos: registrar os problemas só quando mudarem
+        if ($stats['errors'] !== get_option('ql_moodle_enrolment_errors', [])) {
+            update_option('ql_moodle_enrolment_errors', $stats['errors'], false);
+            foreach ($stats['errors'] as $error) {
+                error_log('QL Moodle: ' . $error);
+            }
+        }
         
-        // Após a sincronização, atualizar quadros de criação existentes
-        $this->update_existing_creation_boards();
-        
-        return [
-            'success' => true,
-            'projects_processed' => $stats['projects_processed'],
-            'total_members_synced' => $stats['total_members_synced'],
-            'errors' => $stats['errors']
-        ];
+        return $stats;
     }
     
     /**
@@ -2955,11 +2952,13 @@ class QL_Moodle_Integration {
             $this->update_active_roles_configuration();
             error_log('QL Moodle Sync: Configuração de papéis atualizada');
             
-            // Importar papéis de todos os cursos mapeados
-            $roles_result = $this->import_all_course_roles();
-            if (!is_wp_error($roles_result)) {
-                error_log("QL Moodle Sync: Papéis importados - {$roles_result['total_imported']} importados, {$roles_result['total_skipped']} pulados");
-            }
+            // Inscrições e papéis de todas as trilhas
+            $enrolments = $this->sync_enrolments();
+            error_log(sprintf(
+                'QL Moodle Sync: Inscrições sincronizadas - %d inscritos, %d erros',
+                $enrolments['total_members_synced'] ?? 0,
+                count($enrolments['errors'] ?? [])
+            ));
             
             error_log('QL Moodle Sync: Sincronização automática completa executada com sucesso');
         } catch (Exception $e) {
@@ -2985,10 +2984,11 @@ class QL_Moodle_Integration {
                 return;
             }
             
-            if ($result['created'] || $result['members_added'] || $result['members_removed']) {
+            if ($result['created'] || $result['archived'] || $result['members_added'] || $result['members_removed']) {
                 error_log(sprintf(
-                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d membros adicionados, %d removidos',
+                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d arquivados, %d membros adicionados, %d removidos',
                     $result['created'],
+                    $result['archived'],
                     $result['members_added'],
                     $result['members_removed']
                 ));
@@ -3871,59 +3871,26 @@ class QL_Moodle_Integration {
         'gestao' => 'gestao' // Papel customizado
     ];
     
+    /** Papéis do Moodle que também correspondem a um papel QL, só na importação */
+    const EXTRA_MOODLE_ROLES = [
+        'editingteacher' => 'guia' // Professor que edita o curso
+    ];
+    
+    /** Importação em andamento: não devolver ao Moodle o que veio dele */
+    private $importing_roles = false;
+    
     /**
-     * Detectar quais papéis organizativos existem no Moodle
+     * Detectar quais papéis organizativos existem no Moodle.
+     * O Moodle não tem função para listar papéis: eles são conhecidos pelas inscrições.
      */
     public function detect_moodle_organizational_roles() {
         if (empty($this->api_endpoint) || empty($this->moodle_token)) {
             return new WP_Error('moodle_config', 'Configuração do Moodle incompleta');
         }
         
-        try {
-            // Buscar todos os papéis disponíveis no Moodle
-            $moodle_roles = $this->call_moodle_api('core_role_get_all_roles');
-            
-            if (empty($moodle_roles)) {
-                return new WP_Error('no_roles', 'Nenhum papel encontrado no Moodle');
-            }
-            
-            $detected_roles = [];
-            $moodle_role_names = array_column($moodle_roles, 'shortname');
-            
-            // Verificar quais papéis QL existem no Moodle
-            foreach (self::ROLE_MAPPING_QL_TO_MOODLE as $ql_role => $moodle_role) {
-                $exists = in_array($moodle_role, $moodle_role_names);
-                $detected_roles[$ql_role] = [
-                    'exists_in_moodle' => $exists,
-                    'moodle_shortname' => $moodle_role,
-                    'moodle_role_id' => $exists ? $this->get_moodle_role_id($moodle_role, $moodle_roles) : null,
-                    'fallback_to_wp' => !$exists
-                ];
-                
-                error_log("QL Moodle Roles: Papel '{$ql_role}' -> '{$moodle_role}' " . ($exists ? 'EXISTE' : 'NÃO EXISTE') . " no Moodle");
-            }
-            
-            // Salvar configuração de papéis detectados
-            update_option('ql_moodle_roles_config', $detected_roles);
-            
-            return $detected_roles;
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle Roles: Erro ao detectar papéis: " . $e->getMessage());
-            return new WP_Error('detection_failed', $e->getMessage());
-        }
-    }
-    
-    /**
-     * Obter ID do papel no Moodle pelo shortname
-     */
-    private function get_moodle_role_id($shortname, $moodle_roles) {
-        foreach ($moodle_roles as $role) {
-            if ($role['shortname'] === $shortname) {
-                return $role['id'];
-            }
-        }
-        return null;
+        $result = $this->update_active_roles_configuration();
+        
+        return is_wp_error($result) ? $result : $this->get_roles_configuration();
     }
     
     /**
@@ -3980,12 +3947,14 @@ class QL_Moodle_Integration {
                 error_log("QL Moodle Roles: Papel '{$ql_role_key}' atribuído ao usuário {$user_id} no curso {$course_id}");
                 
             } elseif ($action === 'unassign') {
-                // Remover papel do curso
-                $result = $this->call_moodle_api('enrol_manual_unenrol_users', [
-                    'enrolments' => [
+                // Remover só o papel: a inscrição e as notas da pessoa no curso são mantidas
+                $result = $this->call_moodle_api('core_role_unassign_roles', [
+                    'unassignments' => [
                         [
+                            'roleid' => $moodle_role_id,
                             'userid' => $moodle_user['id'],
-                            'courseid' => $course_id
+                            'contextlevel' => 'course',
+                            'instanceid' => $course_id
                         ]
                     ]
                 ]);
@@ -4054,7 +4023,7 @@ class QL_Moodle_Integration {
      */
     public function on_organizational_role_assigned($user_id, $role_key, $context_type, $context_id) {
         // Só sincronizar se for contexto de projeto
-        if ($context_type !== 'project') {
+        if ($context_type !== 'project' || $this->importing_roles) {
             return;
         }
         
@@ -4079,7 +4048,7 @@ class QL_Moodle_Integration {
      */
     public function on_organizational_role_removed($user_id, $role_key, $context_type, $context_id) {
         // Só sincronizar se for contexto de projeto
-        if ($context_type !== 'project') {
+        if ($context_type !== 'project' || $this->importing_roles) {
             return;
         }
         
@@ -4155,144 +4124,103 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Buscar usuários e seus papéis em um curso específico do Moodle
-     */
-    public function get_course_enrolled_users_with_roles($course_id) {
-        if (empty($this->api_endpoint) || empty($this->moodle_token)) {
-            return new WP_Error('moodle_config', 'Configuração do Moodle incompleta');
-        }
-        
-        try {
-            // Buscar usuários inscritos no curso com seus papéis
-            $enrolled_users = $this->call_moodle_api('core_enrol_get_enrolled_users', [
-                'courseid' => $course_id,
-                'withcapability' => '', // Vazio para buscar todos
-                'groupid' => 0,
-                'onlyactive' => 1,
-                'userfields' => 'id,username,firstname,lastname,email',
-                'limitfrom' => 0,
-                'limitnumber' => 0
-            ]);
-            
-            if (empty($enrolled_users)) {
-                return [];
-            }
-            
-            $users_with_roles = [];
-            
-            foreach ($enrolled_users as $user) {
-                // Para cada usuário, identificar seus papéis no curso
-                $user_roles = [];
-                
-                if (isset($user['roles'])) {
-                    foreach ($user['roles'] as $role) {
-                        $user_roles[] = [
-                            'role_id' => $role['roleid'],
-                            'role_name' => $role['name'],
-                            'role_shortname' => $role['shortname']
-                        ];
-                    }
-                }
-                
-                $users_with_roles[] = [
-                    'moodle_user_id' => $user['id'],
-                    'username' => $user['username'],
-                    'firstname' => $user['firstname'],
-                    'lastname' => $user['lastname'], 
-                    'email' => $user['email'],
-                    'roles' => $user_roles
-                ];
-            }
-            
-            return $users_with_roles;
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle Roles: Erro ao buscar usuários inscritos: " . $e->getMessage());
-            return new WP_Error('api_error', $e->getMessage());
-        }
-    }
-    
-    /**
      * Importar atribuições de papéis do Moodle para um projeto específico
      */
     public function import_course_roles_to_project($course_id, $project_id) {
-        // Buscar usuários e papéis no curso
-        $course_users = $this->get_course_enrolled_users_with_roles($course_id);
-        
-        if (is_wp_error($course_users)) {
-            return $course_users;
+        try {
+            $participants = $this->get_course_participants($course_id);
+        } catch (Exception $e) {
+            return new WP_Error('api_error', $e->getMessage());
         }
         
-        if (empty($course_users)) {
-            return ['imported' => 0, 'skipped' => 0, 'errors' => 0];
+        $enrolled = [];
+        foreach ($participants as $participant) {
+            $user_id = $this->find_wp_user_by_moodle($participant['moodle_user_id'], $participant['email']);
+            if ($user_id) {
+                $enrolled[$user_id] = $participant;
+            }
         }
         
-        $roles_config = $this->get_roles_configuration();
+        return $this->import_participant_roles($course_id, $project_id, $enrolled, false)
+            + ['total_users' => count($participants)];
+    }
+    
+    /**
+     * Aplicar no projeto os papéis organizativos que as pessoas têm na trilha.
+     * $participants: dados do Moodle por ID de usuário WordPress.
+     * $complete: a lista tem todos os inscritos, e papéis importados que não estão nela podem ser retirados.
+     */
+    private function import_participant_roles($course_id, $project_id, $participants, $complete) {
+        global $wpdb;
+        
+        $result = ['imported' => 0, 'skipped' => 0, 'pending' => 0, 'removed' => 0, 'errors' => 0];
         $organizational_roles = QL_Organizational_Roles::get_instance();
+        $definitions = QL_Organizational_Roles::get_role_definitions();
         
-        $imported = 0;
-        $skipped = 0;
-        $errors = 0;
+        $current = [];
+        foreach ($wpdb->get_results($wpdb->prepare(
+            "SELECT user_id, role_key, metadata FROM {$wpdb->prefix}ql_user_organizational_roles
+             WHERE context_type = 'project' AND context_id = %d AND is_active = 1",
+            $project_id
+        )) as $row) {
+            $current[$row->user_id . ':' . $row->role_key] = $row;
+        }
         
-        foreach ($course_users as $course_user) {
-            // Buscar usuário WordPress pelo email
-            $wp_user = get_user_by('email', $course_user['email']);
-            if (!$wp_user) {
-                error_log("QL Moodle Import: Usuário WordPress não encontrado: {$course_user['email']}");
-                $skipped++;
-                continue;
+        $this->importing_roles = true;
+        
+        try {
+            $in_moodle = [];
+            
+            foreach ($participants as $user_id => $participant) {
+                foreach ($participant['roles'] as $role) {
+                    $ql_role = $this->get_ql_role_from_moodle_shortname($role['shortname']);
+                    if (!$ql_role) {
+                        $result['skipped']++;
+                        continue;
+                    }
+                    
+                    $key = $user_id . ':' . $ql_role;
+                    if (isset($current[$key]) || isset($in_moodle[$key])) {
+                        $in_moodle[$key] = true;
+                        continue;
+                    }
+                    $in_moodle[$key] = true;
+                    
+                    // Papéis sensíveis só entram quando um administrador faz a sincronização
+                    if (!empty($definitions[$ql_role]['requires_admin_permission']) && !current_user_can('manage_options')) {
+                        $result['pending']++;
+                        continue;
+                    }
+                    
+                    $imported = $organizational_roles->import_role_from_moodle($user_id, $ql_role, 'project', $project_id, [
+                        'moodle_course_id' => (int) $course_id,
+                        'moodle_role_id' => $role['roleid'],
+                        'moodle_role_name' => $role['name'] ?: $role['shortname'],
+                        'moodle_user_id' => $participant['moodle_user_id']
+                    ]);
+                    
+                    if (is_wp_error($imported)) {
+                        error_log("QL Moodle Import: Erro ao atribuir papel {$ql_role} ao usuário {$user_id}: " . $imported->get_error_message());
+                        $result['errors']++;
+                    } else {
+                        $result['imported']++;
+                    }
+                }
             }
             
-            // Para cada papel do usuário no Moodle
-            foreach ($course_user['roles'] as $moodle_role) {
-                $moodle_shortname = $moodle_role['role_shortname'];
-                
-                // Encontrar papel QL correspondente
-                $ql_role = $this->get_ql_role_from_moodle_shortname($moodle_shortname);
-                
-                if (!$ql_role) {
-                    error_log("QL Moodle Import: Papel Moodle '{$moodle_shortname}' não mapeado para QL");
-                    $skipped++;
-                    continue;
-                }
-                
-                // Verificar se papel está disponível (existe no Moodle)
-                if (!$this->is_role_available_in_moodle($ql_role)) {
-                    error_log("QL Moodle Import: Papel '{$ql_role}' não está configurado como disponível");
-                    $skipped++;
-                    continue;
-                }
-                
-                // Atribuir papel no QL usando método de importação
-                $result = $organizational_roles->import_role_from_moodle(
-                    $wp_user->ID,
-                    $ql_role,
-                    'project',
-                    $project_id,
-                    [
-                        'moodle_course_id' => $course_id,
-                        'moodle_role_id' => $moodle_role['role_id'],
-                        'moodle_role_name' => $moodle_role['role_name'],
-                        'moodle_user_id' => $course_user['moodle_user_id']
-                    ]
-                );
-                
-                if (is_wp_error($result)) {
-                    error_log("QL Moodle Import: Erro ao atribuir papel {$ql_role} ao usuário {$wp_user->ID}: " . $result->get_error_message());
-                    $errors++;
-                } else {
-                    error_log("QL Moodle Import: Papel {$ql_role} importado para usuário {$wp_user->display_name} no projeto {$project_id}");
-                    $imported++;
+            // Papel que veio do Moodle e a pessoa não tem mais na trilha
+            foreach ($complete ? array_diff_key($current, $in_moodle) : [] as $row) {
+                $metadata = json_decode((string) $row->metadata, true);
+                if (($metadata['source'] ?? '') === 'moodle_import') {
+                    $organizational_roles->remove_role_from_user((int) $row->user_id, $row->role_key, 'project', $project_id);
+                    $result['removed']++;
                 }
             }
+        } finally {
+            $this->importing_roles = false;
         }
         
-        return [
-            'imported' => $imported,
-            'skipped' => $skipped,
-            'errors' => $errors,
-            'total_users' => count($course_users)
-        ];
+        return $result;
     }
     
     /**
@@ -4300,7 +4228,7 @@ class QL_Moodle_Integration {
      */
     private function get_ql_role_from_moodle_shortname($moodle_shortname) {
         // Inverter o mapeamento QL -> Moodle para encontrar QL <- Moodle
-        $mapping = array_flip(self::ROLE_MAPPING_QL_TO_MOODLE);
+        $mapping = array_flip(self::ROLE_MAPPING_QL_TO_MOODLE) + self::EXTRA_MOODLE_ROLES;
         
         return isset($mapping[$moodle_shortname]) ? $mapping[$moodle_shortname] : null;
     }
@@ -4360,77 +4288,63 @@ class QL_Moodle_Integration {
      * Detecta quais papéis estão realmente sendo usados no Moodle
      */
     public function update_active_roles_configuration() {
-        $roles_config = $this->get_roles_configuration();
-        
-        if (empty($roles_config)) {
-            // Se não há configuração, detectar primeiro
-            $this->detect_moodle_organizational_roles();
-            $roles_config = $this->get_roles_configuration();
-        }
-        
         global $wpdb;
         
         // Buscar cursos que têm projetos mapeados
         $mapped_courses = $wpdb->get_col("
             SELECT DISTINCT moodle_course_id 
             FROM {$wpdb->prefix}ql_projects
-            WHERE moodle_course_id IS NOT NULL
+            WHERE moodle_course_id IS NOT NULL AND moodle_course_id > 0
         ");
         
         if (empty($mapped_courses)) {
             return new WP_Error('no_courses', 'Nenhum curso mapeado encontrado');
         }
         
-        $active_roles_usage = [];
+        $role_ids = [];
+        $usage = [];
+        $failed = 0;
         
-        // Para cada papel QL, verificar se está sendo usado nos cursos
-        foreach (self::ROLE_MAPPING_QL_TO_MOODLE as $ql_role => $moodle_shortname) {
-            $active_roles_usage[$ql_role] = [
-                'exists_in_moodle' => $roles_config[$ql_role]['exists_in_moodle'] ?? false,
-                'actively_used' => false,
-                'usage_count' => 0,
-                'courses_with_role' => []
-            ];
-            
-            // Se o papel existe no Moodle, verificar se está sendo usado
-            if ($active_roles_usage[$ql_role]['exists_in_moodle']) {
-                foreach ($mapped_courses as $course_id) {
-                    $users = $this->get_course_enrolled_users_with_roles($course_id);
-                    
-                    if (is_wp_error($users)) {
-                        continue;
-                    }
-                    
-                    $role_found_in_course = false;
-                    foreach ($users as $user) {
-                        foreach ($user['roles'] as $role) {
-                            if ($role['role_shortname'] === $moodle_shortname) {
-                                $active_roles_usage[$ql_role]['usage_count']++;
-                                if (!$role_found_in_course) {
-                                    $active_roles_usage[$ql_role]['courses_with_role'][] = $course_id;
-                                    $role_found_in_course = true;
-                                }
-                                $active_roles_usage[$ql_role]['actively_used'] = true;
-                            }
-                        }
+        foreach ($mapped_courses as $course_id) {
+            try {
+                foreach ($this->get_course_participants($course_id) as $participant) {
+                    foreach ($participant['roles'] as $role) {
+                        $role_ids[$role['shortname']] = $role['roleid'];
+                        $usage[$role['shortname']][] = (int) $course_id;
                     }
                 }
+            } catch (Exception $e) {
+                $failed++;
+                error_log("QL Moodle Roles: Erro ao buscar papéis do curso {$course_id}: " . $e->getMessage());
             }
         }
         
-        // Atualizar configuração com dados de uso
-        foreach ($roles_config as $ql_role => &$config) {
-            if (isset($active_roles_usage[$ql_role])) {
-                $config['actively_used'] = $active_roles_usage[$ql_role]['actively_used'];
-                $config['usage_count'] = $active_roles_usage[$ql_role]['usage_count'];
-                $config['courses_with_role'] = $active_roles_usage[$ql_role]['courses_with_role'];
-            }
+        if ($failed === count($mapped_courses)) {
+            return new WP_Error('api_error', 'Não foi possível buscar os papéis no Moodle');
         }
         
-        // Salvar configuração atualizada
+        $previous = $this->get_roles_configuration();
+        $roles_config = [];
+        
+        foreach (self::ROLE_MAPPING_QL_TO_MOODLE as $ql_role => $shortname) {
+            // Um papel já visto continua existindo, mesmo sem ninguém com ele agora
+            $role_id = $role_ids[$shortname] ?? ($previous[$ql_role]['moodle_role_id'] ?? null);
+            $courses = $usage[$shortname] ?? [];
+            
+            $roles_config[$ql_role] = [
+                'exists_in_moodle' => $role_id !== null,
+                'moodle_shortname' => $shortname,
+                'moodle_role_id' => $role_id,
+                'fallback_to_wp' => $role_id === null,
+                'actively_used' => !empty($courses),
+                'usage_count' => count($courses),
+                'courses_with_role' => array_values(array_unique($courses))
+            ];
+        }
+        
         update_option('ql_moodle_roles_config', $roles_config);
         
-        return $active_roles_usage;
+        return $roles_config;
     }
     
     /**
@@ -4522,13 +4436,33 @@ class QL_Moodle_Integration {
      * Obter imagem em destaque para o projeto baseado no curso Moodle
      */
     private function get_project_featured_image($course, $is_site_course = false) {
-        // Se é projeto do coletivo (trilha ID 1), baixar logo do site Moodle
-        if ($is_site_course) {
-            return $this->get_moodle_site_logo();
+        // A imagem da própria trilha vem primeiro; sem ela, o logo do site
+        return $this->import_course_image($course) ?: ($this->get_moodle_site_logo() ?: null);
+    }
+    
+    /**
+     * Imagem de um projeto já existente, acompanhando trocas feitas no Moodle
+     */
+    private function get_updated_project_image($course, $current_image_id) {
+        $has_current = $current_image_id && wp_attachment_is_image($current_image_id);
+        
+        // Moodle não informou as imagens: manter a atual
+        if (!isset($course['overviewfiles'])) {
+            return $current_image_id ?: null;
         }
         
-        // Para outras trilhas, tentar obter imagem do curso
-        return $this->get_moodle_course_image($course);
+        $image_id = $this->import_course_image($course);
+        if ($image_id) {
+            return $image_id;
+        }
+        
+        // A trilha tem imagem mas não foi possível baixar, ou a atual não veio da trilha: manter
+        $came_from_course = (int) get_post_meta($current_image_id, '_ql_moodle_course_id', true) === (int) $course['id'];
+        if ($has_current && (!empty($course['overviewfiles']) || !$came_from_course)) {
+            return $current_image_id;
+        }
+        
+        return $this->get_moodle_site_logo() ?: null;
     }
     
     /**
@@ -4568,42 +4502,39 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Obter imagem do curso Moodle e importar para WordPress
+     * Importar a imagem da trilha para o WordPress, reaproveitando a que já foi importada
      */
-    private function get_moodle_course_image($course) {
-        // Verificar se já foi baixado anteriormente
-        $cache_key = 'ql_moodle_course_image_' . $course['id'];
-        $cached_image_id = get_transient($cache_key);
-        if ($cached_image_id && wp_get_attachment_url($cached_image_id)) {
-            return $cached_image_id;
+    private function import_course_image($course) {
+        foreach ($course['overviewfiles'] ?? [] as $file) {
+            if (empty($file['fileurl']) || !$this->is_image_url($file['fileurl'])) {
+                continue;
+            }
+            
+            // Muda quando a imagem é trocada no Moodle
+            $key = md5($file['fileurl'] . '|' . ($file['timemodified'] ?? '') . '|' . ($file['filesize'] ?? ''));
+            
+            $existing = get_posts([
+                'post_type' => 'attachment',
+                'post_status' => 'inherit',
+                'meta_key' => '_ql_moodle_image_key',
+                'meta_value' => $key,
+                'numberposts' => 1,
+                'fields' => 'ids'
+            ]);
+            if ($existing && file_exists((string) get_attached_file($existing[0]))) {
+                return $existing[0];
+            }
+            
+            $image_id = $this->download_and_import_image($file['fileurl'], 'trilha-' . $course['id']);
+            if ($image_id) {
+                update_post_meta($image_id, '_ql_moodle_image_key', $key);
+                update_post_meta($image_id, '_ql_moodle_course_id', (int) $course['id']);
+                update_post_meta($image_id, '_wp_attachment_image_alt', sanitize_text_field($course['fullname'] ?? ''));
+                return $image_id;
+            }
         }
         
-        try {
-            // Verificar se o curso tem arquivos de overview (imagem do curso)
-            if (isset($course['overviewfiles']) && !empty($course['overviewfiles'])) {
-                $image_id = $this->download_course_overview_image($course);
-                
-                if ($image_id) {
-                    // Cache por 24 horas
-                    set_transient($cache_key, $image_id, DAY_IN_SECONDS);
-                    error_log("QL Moodle: Imagem da trilha {$course['id']} sincronizada (ID: $image_id)");
-                    return $image_id;
-                }
-            }
-            
-            // Se não tem imagem específica, usar logo do site Moodle
-            $site_logo_id = $this->get_moodle_site_logo();
-            if ($site_logo_id) {
-                return $site_logo_id;
-            }
-            
-            // Último fallback: logo do WordPress
-            return $this->get_wordpress_site_logo_id();
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle: Erro ao sincronizar imagem da trilha {$course['id']}: " . $e->getMessage());
-            return $this->get_wordpress_site_logo_id();
-        }
+        return false;
     }
     
     /**
@@ -4680,46 +4611,18 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Baixar imagem de overview do curso
-     */
-    private function download_course_overview_image($course) {
-        try {
-            if (!isset($course['overviewfiles']) || empty($course['overviewfiles'])) {
-                return false;
-            }
-            
-            // Pegar o primeiro arquivo de imagem
-            foreach ($course['overviewfiles'] as $file) {
-                if (isset($file['fileurl']) && $this->is_image_url($file['fileurl'])) {
-                    $filename_base = 'moodle-course-' . $course['id'] . '-' . sanitize_file_name($file['filename'] ?? 'image');
-                    $attachment_id = $this->download_and_import_image($file['fileurl'], $filename_base);
-                    
-                    if ($attachment_id) {
-                        return $attachment_id;
-                    }
-                }
-            }
-            
-            return false;
-            
-        } catch (Exception $e) {
-            error_log("QL Moodle: Erro ao baixar imagem do curso {$course['id']}: " . $e->getMessage());
-            return false;
-        }
-    }
-    
-    /**
      * Baixar e importar imagem para WordPress Media Library
      */
     private function download_and_import_image($url, $filename_base) {
         try {
-            // Adicionar token à URL se necessário
+            // O token só vai na requisição: nunca no banco nem no log
+            $request_url = $url;
             if (strpos($url, 'pluginfile.php') !== false && !empty($this->moodle_token)) {
-                $url .= (strpos($url, '?') !== false ? '&' : '?') . 'token=' . $this->moodle_token;
+                $request_url .= (strpos($url, '?') !== false ? '&' : '?') . 'token=' . $this->moodle_token;
             }
             
             // Download da imagem
-            $response = wp_remote_get($url, [
+            $response = wp_remote_get($request_url, [
                 'timeout' => 30,
                 'headers' => [
                     'User-Agent' => 'Quilombo Lab WordPress Plugin'
@@ -4741,7 +4644,7 @@ class QL_Moodle_Integration {
             }
             
             // Validar tipo de arquivo
-            $content_type = wp_remote_retrieve_header($response, 'content-type');
+            $content_type = strtolower(trim(strtok((string) wp_remote_retrieve_header($response, 'content-type'), ';')));
             if (!$this->is_valid_image_type($content_type)) {
                 throw new Exception('Tipo de arquivo inválido: ' . $content_type);
             }
