@@ -5,6 +5,17 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-23
+
+### Corrigido
+- A tela de criar ou editar território dava erro crítico quando havia alguma instância, e o mapa não carregava
+- `[ql_territory_map territory_id="…"]` mostra o território, com marcador, área e endereço. Antes mostrava só o mapa do Brasil
+- `[ql_territory_map]` funciona também em posts, e `[ql_user_location_selector]`, em páginas públicas
+- Erro de JavaScript em todas as telas do Laboratório
+
+### Segurança
+- Os dados de um território para o mapa respeitam a visibilidade: "Apenas Membros" exige entrar no site; privados e rascunhos, permissão de edição
+
 ## [1.6.0] - 2026-12-23
 
 ### Adicionado
