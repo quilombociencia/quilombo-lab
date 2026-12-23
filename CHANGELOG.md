@@ -5,7 +5,7 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
-## [Não lançado]
+## [1.4.0] - 2026-12-22
 
 ### Alterado
 - O círculo de um grupo excluído no Moodle é arquivado: sai das listas e das contagens, mas mantém membros e histórico. Se o grupo voltar a aparecer, o círculo é restaurado
