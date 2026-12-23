@@ -5,7 +5,7 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
-## [Não lançado]
+## [1.5.0] - 2026-12-23
 
 ### Adicionado
 - Seção Gestão Coletiva na página do projeto, com painel, lançamentos e livro-caixa do fundo. Só aparece com o plugin Gestão Coletiva ativo e o fundo ligado ao projeto. `mostrar_gestao="nao"` em `[ql_projeto]` a esconde
