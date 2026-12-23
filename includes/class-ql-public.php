@@ -9,6 +9,12 @@ if (!defined('ABSPATH')) {
  */
 class QL_Public {
     
+    /** Situações em que o projeto não tem página pública */
+    const UNPUBLISHED_STATUSES = ['initial', 'forming', 'inactive', 'archived'];
+    
+    /** Aumentar quando o formato dos endereços ou das páginas mudar */
+    const PAGES_VERSION = 2;
+    
     private static $instance = null;
     
     public static function get_instance() {
@@ -22,34 +28,30 @@ class QL_Public {
         add_action('init', [$this, 'init']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_scripts']);
         add_filter('the_content', [$this, 'filter_project_content']);
-        add_action('template_redirect', [$this, 'handle_project_redirects']);
+        add_action('template_redirect', [$this, 'handle_project_redirects'], 1);
+        add_filter('post_thumbnail_html', [$this, 'hide_theme_thumbnail'], 10, 2);
         
         // Hooks para sincronização com posts públicos
         add_action('ql_project_created', [$this, 'sync_public_post_on_create'], 10, 2);
         add_action('ql_project_updated', [$this, 'sync_public_post_on_update'], 10, 2);
         add_action('ql_project_archived', [$this, 'sync_public_post_on_archive'], 10, 1);
+        add_action('ql_project_deleted', [$this, 'remove_public_post'], 10, 1);
+        add_action('init', [$this, 'maybe_update_pages'], 99);
     }
     
     public function init() {
         // Registrar custom post types públicos se necessário
         $this->register_public_post_types();
         
-        // Adicionar rewrite rules para URLs amigáveis
+        // Os projetos usam o endereço do próprio post type (lab/projeto/...); aqui só o quadro
         add_rewrite_rule(
-            '^lab/projeto/([^/]+)/?$',
-            'index.php?pagename=lab&ql_project_slug=$matches[1]',
-            'top'
-        );
-        
-        add_rewrite_rule(
-            '^lab/quadro/([0-9]+)/?$',
-            'index.php?pagename=lab&ql_board_id=$matches[1]',
+            '^(?:index\.php/)?lab/quadro/([0-9]+)/?$',
+            'index.php?pagename=laboratorio&ql_board_id=$matches[1]',
             'top'
         );
 
         // Adicionar query vars
         add_filter('query_vars', function($vars) {
-            $vars[] = 'ql_project_slug';
             $vars[] = 'ql_board_id';
             return $vars;
         });
@@ -62,12 +64,11 @@ class QL_Public {
         // Post type para projetos públicos
         register_post_type('ql_public_project', [
             'label' => __('Projetos Públicos', 'quilombo-lab'),
-            'public' => false, // Desabilitado para evitar conflito com páginas amigáveis
-            'publicly_queryable' => false,
+            'public' => true,
             'show_ui' => false, // Não mostrar no admin (gerenciado pelo plugin)
-            'show_in_menu' => false,
-            'query_var' => false,
-            'rewrite' => false, // Desabilitar rewrite para evitar conflitos
+            'show_in_nav_menus' => true,
+            'query_var' => true,
+            'rewrite' => ['slug' => 'lab/projeto', 'with_front' => false, 'feeds' => false],
             'capability_type' => 'post',
             'has_archive' => false,
             'hierarchical' => false,
@@ -113,7 +114,7 @@ class QL_Public {
             'nonce' => wp_create_nonce('ql_public_nonce'),
             'current_project' => null,
             'current_board' => null,
-            'project_base_url' => home_url('/lab/projeto/%slug%/'),
+            'project_base_url' => self::get_project_url_pattern(),
             'auto_refresh' => false,
             'strings' => [
                 'loading' => __('Carregando...', 'quilombo-lab'),
@@ -136,8 +137,7 @@ class QL_Public {
      * Verificar se assets públicos devem ser carregados
      */
     private function should_load_assets() {
-        // Carregar se query vars de projeto/board estão presentes
-        if (get_query_var('ql_project_slug') || get_query_var('ql_board_id')) {
+        if (is_singular('ql_public_project') || get_query_var('ql_board_id')) {
             return true;
         }
 
@@ -166,182 +166,22 @@ class QL_Public {
             return $content;
         }
         
-        // Verificar se é uma página de projeto
-        $project_slug = get_query_var('ql_project_slug');
         $board_id = get_query_var('ql_board_id');
-
-        if ($project_slug) {
-            return $this->render_project_public_page($project_slug) . $content;
-        }
-
         if ($board_id) {
-            return $this->render_board_public_page(intval($board_id)) . $content;
+            return $this->render_board_public_page(intval($board_id));
         }
         
         return $content;
     }
     
     /**
-     * Renderizar página pública do projeto
+     * A página do projeto já mostra a imagem no conteúdo: evitar que o tema a repita
      */
-    private function render_project_public_page($project_slug) {
-        if (!class_exists('QL_Project')) {
-            return '<p class="ql-error">' . __('Funcionalidade não disponível', 'quilombo-lab') . '</p>';
+    public function hide_theme_thumbnail($html, $post_id) {
+        if (is_singular('ql_public_project') && (int) $post_id === get_queried_object_id()) {
+            return '';
         }
-        
-        global $wpdb;
-        
-        $project = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}ql_projects WHERE slug = %s AND visibility = 'public'",
-            $project_slug
-        ), ARRAY_A);
-        
-        if (!$project) {
-            return '<p class="ql-error">' . __('Projeto não encontrado ou não é público', 'quilombo-lab') . '</p>';
-        }
-        
-        ob_start();
-        ?>
-        <div class="ql-public-project">
-            <div class="ql-public-project-header">
-                <h1 class="ql-public-project-title"><?php echo esc_html($project['name']); ?></h1>
-
-                <?php if ($project['description']): ?>
-                    <div class="ql-public-project-description">
-                        <?php echo wp_kses_post($project['description']); ?>
-                    </div>
-                <?php endif; ?>
-
-                <div class="ql-public-project-meta">
-                    <span class="ql-meta-item">
-                        <i class="fas fa-calendar-alt"></i>
-                        <?php echo sprintf(__('Criado em %s', 'quilombo-lab'), date_i18n('d/m/Y', strtotime($project['created_at']))); ?>
-                    </span>
-
-                    <?php if ($project['start_date']): ?>
-                        <span class="ql-meta-item">
-                            <i class="fas fa-play"></i>
-                            <?php echo sprintf(__('Início: %s', 'quilombo-lab'), date_i18n('d/m/Y', strtotime($project['start_date']))); ?>
-                        </span>
-                    <?php endif; ?>
-
-                    <span class="ql-status-badge status-<?php echo esc_attr($project['status']); ?>">
-                        <?php echo esc_html(ucfirst($project['status'])); ?>
-                    </span>
-                </div>
-            </div>
-
-            <div class="ql-project-stats">
-                <?php echo $this->render_project_stats($project['id']); ?>
-            </div>
-
-            <div class="ql-project-boards">
-                <h2><?php _e('Quadros do Projeto', 'quilombo-lab'); ?></h2>
-                <?php echo $this->render_public_boards($project['id']); ?>
-            </div>
-        </div>
-        <?php
-        return ob_get_clean();
-    }
-    
-    /**
-     * Renderizar estatísticas do projeto
-     */
-    private function render_project_stats($project_id) {
-        global $wpdb;
-        
-        $stats = $wpdb->get_row($wpdb->prepare(
-            "SELECT 
-                COUNT(DISTINCT b.id) as total_boards,
-                COUNT(DISTINCT t.id) as total_tasks,
-                COUNT(DISTINCT CASE WHEN t.status = 'completed' THEN t.id END) as completed_tasks,
-                COUNT(DISTINCT CASE WHEN t.status = 'in_progress' THEN t.id END) as active_tasks
-             FROM {$wpdb->prefix}ql_projects p
-             LEFT JOIN {$wpdb->prefix}ql_boards b ON p.id = b.project_id
-             LEFT JOIN {$wpdb->prefix}ql_tasks t ON b.id = t.board_id
-             WHERE p.id = %d",
-            $project_id
-        ), ARRAY_A);
-        
-        ob_start();
-        ?>
-        <div class="ql-stats-grid">
-            <div class="ql-stat-card">
-                <div class="ql-stat-number"><?php echo intval($stats['total_boards']); ?></div>
-                <div class="ql-stat-label"><?php _e('Quadros', 'quilombo-lab'); ?></div>
-            </div>
-            
-            <div class="ql-stat-card">
-                <div class="ql-stat-number"><?php echo intval($stats['total_tasks']); ?></div>
-                <div class="ql-stat-label"><?php _e('Tarefas', 'quilombo-lab'); ?></div>
-            </div>
-            
-            <div class="ql-stat-card">
-                <div class="ql-stat-number"><?php echo intval($stats['completed_tasks']); ?></div>
-                <div class="ql-stat-label"><?php _e('Concluídas', 'quilombo-lab'); ?></div>
-            </div>
-            
-            <div class="ql-stat-card">
-                <div class="ql-stat-number"><?php echo intval($stats['active_tasks']); ?></div>
-                <div class="ql-stat-label"><?php _e('Em Andamento', 'quilombo-lab'); ?></div>
-            </div>
-        </div>
-        <?php
-        return ob_get_clean();
-    }
-    
-    /**
-     * Renderizar quadros públicos
-     */
-    private function render_public_boards($project_id) {
-        if (!class_exists('QL_Board')) {
-            return '<p class="ql-error">' . __('Funcionalidade não disponível', 'quilombo-lab') . '</p>';
-        }
-        
-        $board_model = QL_Board::get_instance();
-        $boards = $board_model->get_by_project($project_id);
-        
-        if (empty($boards)) {
-            return '<p class="ql-empty">' . __('Nenhum quadro disponível', 'quilombo-lab') . '</p>';
-        }
-        
-        ob_start();
-        ?>
-        <div class="ql-public-projects-grid">
-            <?php foreach ($boards as $board): ?>
-                <div class="ql-public-project-card">
-                    <div class="ql-public-project-card-header">
-                        <h3 class="ql-public-project-card-title"><?php echo esc_html($board['name']); ?></h3>
-                        <?php if ($board['description']): ?>
-                            <p class="ql-public-project-card-description"><?php echo esc_html($board['description']); ?></p>
-                        <?php endif; ?>
-                    </div>
-
-                    <div class="ql-public-project-card-body">
-                        <div class="ql-public-project-card-stats">
-                            <div class="ql-public-stat">
-                                <p class="ql-public-stat-number"><?php echo count($board['columns']); ?></p>
-                                <p class="ql-public-stat-label"><?php _e('Colunas', 'quilombo-lab'); ?></p>
-                            </div>
-                            <div class="ql-public-stat">
-                                <p class="ql-public-stat-number"><?php echo intval($board['tasks_count']); ?></p>
-                                <p class="ql-public-stat-label"><?php _e('Tarefas', 'quilombo-lab'); ?></p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="ql-public-project-card-footer">
-                        <a href="<?php echo esc_url(home_url("/lab/quadro/{$board['id']}")); ?>"
-                           class="ql-public-btn">
-                            <i class="fas fa-eye"></i>
-                            <?php _e('Ver Quadro', 'quilombo-lab'); ?>
-                        </a>
-                    </div>
-                </div>
-            <?php endforeach; ?>
-        </div>
-        <?php
-        return ob_get_clean();
+        return $html;
     }
     
     /**
@@ -355,12 +195,16 @@ class QL_Public {
         global $wpdb;
 
         $board = $wpdb->get_row($wpdb->prepare(
-            "SELECT b.*, p.name as project_name, p.slug as project_slug
+            "SELECT b.*, p.name as project_name, p.slug as project_slug, p.status as project_status
              FROM {$wpdb->prefix}ql_boards b
              JOIN {$wpdb->prefix}ql_projects p ON b.project_id = p.id
              WHERE b.id = %d AND p.visibility = 'public'",
             $board_id
         ), ARRAY_A);
+        
+        if ($board && in_array($board['project_status'], self::UNPUBLISHED_STATUSES, true)) {
+            $board = null;
+        }
 
         if (!$board) {
             return '<p class="ql-error">' . __('Quadro não encontrado ou não é público', 'quilombo-lab') . '</p>';
@@ -371,7 +215,7 @@ class QL_Public {
         <div class="ql-public-kanban">
             <div class="ql-public-board-header">
                 <nav class="ql-breadcrumb">
-                    <a href="<?php echo esc_url(home_url("/lab/projeto/{$board['project_slug']}")); ?>">
+                    <a href="<?php echo esc_url(self::get_project_url($board['project_id'], $board['project_slug'])); ?>">
                         <?php echo esc_html($board['project_name']); ?>
                     </a>
                     <span class="separator">›</span>
@@ -479,58 +323,104 @@ class QL_Public {
     }
     
     /**
-     * Lidar com redirecionamentos de projeto
+     * Endereço da página do projeto. Sem página pública, o laboratório mostra o projeto a quem tem acesso.
+     */
+    public static function get_project_url($project_id, $slug) {
+        $post = self::find_public_post($project_id, 'publish');
+        if ($post) {
+            return get_permalink($post);
+        }
+        
+        $lab = get_page_by_path('laboratorio');
+        return add_query_arg('projeto', $slug, $lab ? get_permalink($lab) : home_url('/'));
+    }
+    
+    /**
+     * Modelo de endereço para o JavaScript, com %slug% no lugar do projeto
+     */
+    private static function get_project_url_pattern() {
+        global $wp_rewrite;
+        
+        $structure = $wp_rewrite->get_extra_permastruct('ql_public_project');
+        return $structure
+            ? home_url(user_trailingslashit(str_replace('%ql_public_project%', '%slug%', $structure)))
+            : home_url('/?ql_public_project=%slug%');
+    }
+    
+    /**
+     * Post público de um projeto
+     */
+    private static function find_public_post($project_id, $status = ['publish', 'draft', 'trash']) {
+        $posts = get_posts([
+            'post_type' => 'ql_public_project',
+            'meta_key' => '_ql_project_id',
+            'meta_value' => $project_id,
+            'post_status' => $status,
+            'numberposts' => 1,
+            'orderby' => 'ID',
+            'order' => 'ASC'
+        ]);
+        
+        return $posts ? $posts[0] : null;
+    }
+    
+    /**
+     * Endereços antigos (/lab/?projeto=slug e /lab/projeto/slug) levam à página do projeto
      */
     public function handle_project_redirects() {
-        $project_slug = get_query_var('ql_project_slug');
-        $board_id = get_query_var('ql_board_id');
-
-        if ($project_slug || $board_id) {
-            // Verificar se existe uma página "laboratorio" 
-            $laboratorio_page = get_page_by_path('laboratorio');
-            
-            if (!$laboratorio_page) {
-                // Criar página automaticamente se não existir
-                $this->create_laboratorio_page();
-            }
+        if (!is_404()) {
+            return;
+        }
+        
+        $path = (string) wp_parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        if (preg_match('#/lab/projeto/([^/]+)/?$#', $path, $matches)) {
+            $slug = rawurldecode($matches[1]);
+        } elseif (!empty($_GET['projeto']) && is_string($_GET['projeto'])) {
+            $slug = wp_unslash($_GET['projeto']);
+        } else {
+            return;
+        }
+        
+        global $wpdb;
+        $project = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, slug FROM {$wpdb->prefix}ql_projects WHERE slug = %s AND visibility = 'public'",
+            sanitize_title($slug)
+        ));
+        
+        if ($project && ($post = self::find_public_post($project->id, 'publish'))) {
+            wp_safe_redirect(get_permalink($post), 301);
+            exit;
         }
     }
     
     /**
-     * Criar página do laboratório automaticamente
+     * Depois de uma atualização: renovar os endereços e refazer as páginas dos projetos
      */
-    private function create_laboratorio_page() {
-        $page_data = [
-            'post_title' => __('Laboratório de Projetos', 'quilombo-lab'),
-            'post_content' => __('Esta página exibe os projetos públicos do Laboratório.', 'quilombo-lab'),
-            'post_status' => 'publish',
-            'post_type' => 'page',
-            'post_name' => 'laboratorio'
-        ];
+    public function maybe_update_pages() {
+        if ((int) get_option('ql_public_pages_version') >= self::PAGES_VERSION) {
+            return;
+        }
         
-        wp_insert_post($page_data);
+        update_option('ql_public_pages_version', self::PAGES_VERSION);
+        flush_rewrite_rules(false);
+        $this->sync_all_public_projects();
     }
     
     /**
      * Sincronizar criação de post público quando projeto é criado
      */
-    public function sync_public_post_on_create($project_id, $project_data) {
-        // Só criar post se o projeto for público
-        if (empty($project_data['visibility']) || $project_data['visibility'] !== 'public') {
-            return;
-        }
-        
-        $this->create_or_update_public_post($project_id, $project_data);
+    public function sync_public_post_on_create($project_id, $project_data = null) {
+        $this->sync_public_post_on_update($project_id);
     }
     
     /**
-     * Sincronizar atualização de post público quando projeto é atualizado
+     * Publicar, atualizar ou recolher a página do projeto conforme a situação atual
      */
-    public function sync_public_post_on_update($project_id, $project_data = null) {
+    public function sync_public_post_on_update($project_id, $changed_data = null) {
         global $wpdb;
         
-        // Buscar dados atuais do projeto se não fornecidos
-        $project = $project_data ?: $wpdb->get_row($wpdb->prepare(
+        // $changed_data traz só os campos alterados: ler sempre o projeto completo
+        $project = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}ql_projects WHERE id = %d",
             $project_id
         ), ARRAY_A);
@@ -539,26 +429,18 @@ class QL_Public {
             return;
         }
         
-        // Se projeto foi arquivado, remover post público
-        if ($project['status'] === 'archived') {
-            $this->remove_public_post($project_id);
-            return;
-        }
-        
-        if ($project['visibility'] === 'public') {
-            // Projeto é público - criar ou atualizar post
+        if ($project['visibility'] === 'public' && !in_array($project['status'], self::UNPUBLISHED_STATUSES, true)) {
             $this->create_or_update_public_post($project_id, $project);
         } else {
-            // Projeto não é mais público - remover post se existir
-            $this->remove_public_post($project_id);
+            // Reversível: a página vira rascunho em vez de ser apagada
+            $this->sync_public_post_on_archive($project_id);
         }
     }
     
     /**
-     * Sincronizar arquivamento - remover post público
+     * Recolher a página do projeto
      */
     public function sync_public_post_on_archive($project_id) {
-        // Arquivar é reversível: o post vira rascunho em vez de ser apagado
         $posts = get_posts([
             'post_type' => 'ql_public_project',
             'meta_key' => '_ql_project_id',
@@ -576,21 +458,8 @@ class QL_Public {
      * Criar ou atualizar post público
      */
     private function create_or_update_public_post($project_id, $project_data) {
-        // Buscar post existente
-        $existing_post = get_posts([
-            'post_type' => 'ql_public_project',
-            'meta_query' => [
-                [
-                    'key' => '_ql_project_id',
-                    'value' => $project_id,
-                    'compare' => '='
-                ]
-            ],
-            'post_status' => ['publish', 'draft', 'trash'],
-            'numberposts' => 1
-        ]);
-        
-        $post_id = $existing_post ? $existing_post[0]->ID : null;
+        $existing_post = self::find_public_post($project_id);
+        $post_id = $existing_post ? $existing_post->ID : null;
         
         // Dados do post
         $post_data = [
@@ -612,6 +481,12 @@ class QL_Public {
         }
         
         if ($post_id && !is_wp_error($post_id)) {
+            if (!empty($project_data['featured_image_id']) && wp_attachment_is_image($project_data['featured_image_id'])) {
+                set_post_thumbnail($post_id, $project_data['featured_image_id']);
+            } else {
+                delete_post_thumbnail($post_id);
+            }
+            
             // Adicionar meta dados
             update_post_meta($post_id, '_ql_project_id', $project_id);
             update_post_meta($post_id, '_ql_project_status', $project_data['status']);
@@ -631,24 +506,13 @@ class QL_Public {
     }
     
     /**
-     * Remover post público
+     * Apagar a página de um projeto excluído
      */
-    private function remove_public_post($project_id) {
-        $existing_post = get_posts([
-            'post_type' => 'ql_public_project',
-            'meta_query' => [
-                [
-                    'key' => '_ql_project_id',
-                    'value' => $project_id,
-                    'compare' => '='
-                ]
-            ],
-            'post_status' => ['publish', 'draft'],
-            'numberposts' => 1
-        ]);
-        
-        if ($existing_post) {
-            wp_delete_post($existing_post[0]->ID, true);
+    public function remove_public_post($project_id) {
+        while ($post = self::find_public_post($project_id)) {
+            if (!wp_delete_post($post->ID, true)) {
+                break;
+            }
         }
     }
     
@@ -656,23 +520,8 @@ class QL_Public {
      * Gerar conteúdo do post do projeto
      */
     private function generate_project_content($project_data) {
-        $content = '';
-        
-        // Se é o projeto do coletivo, adicionar destaque
-        if (self::is_collective_project($project_data['id'])) {
-            $content .= "**🏠 Projeto Principal do Coletivo Quilombo Ciência**\n\n";
-            $content .= "*Este é o projeto que representa a gestão e administração do coletivo. Qualquer trilha pode assumir essa responsabilidade conforme a estrutura organizativa do Quilombo Ciência.*\n\n";
-            $content .= "---\n\n";
-        }
-        
-        if (!empty($project_data['description'])) {
-            $content .= $project_data['description'] . "\n\n";
-        }
-        
-        // Adicionar shortcode para exibir o projeto
-        $content .= "[ql_projeto id=\"{$project_data['id']}\"]";
-        
-        return $content;
+        // Título, imagem, descrição e quadro vêm do shortcode, sempre com os dados atuais
+        return sprintf('[ql_projeto id="%d"]', $project_data['id']);
     }
     
     /**
@@ -681,17 +530,12 @@ class QL_Public {
     public function sync_all_public_projects() {
         global $wpdb;
         
-        $public_projects = $wpdb->get_results(
-            "SELECT * FROM {$wpdb->prefix}ql_projects WHERE visibility = 'public' AND status != 'archived'",
-            ARRAY_A
-        );
+        $project_ids = $wpdb->get_col("SELECT id FROM {$wpdb->prefix}ql_projects WHERE visibility = 'public'");
         
         $synced = 0;
-        foreach ($public_projects as $project) {
-            $post_id = $this->create_or_update_public_post($project['id'], $project);
-            if ($post_id) {
-                $synced++;
-            }
+        foreach ($project_ids as $project_id) {
+            $this->sync_public_post_on_update($project_id);
+            $synced++;
         }
         
         return $synced;

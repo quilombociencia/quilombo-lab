@@ -88,31 +88,18 @@ class QL_Production_Sync_Fix {
      * Criar ou obter página do projeto
      */
     private static function create_or_get_project_page($projeto) {
-        // Verificar se já existe
-        $existing_page = get_page_by_path($projeto->slug);
-        if ($existing_page) {
-            return $existing_page->ID;
-        }
+        // A página do projeto é mantida pela QL_Public
+        QL_Public::get_instance()->sync_public_post_on_update($projeto->id);
         
-        // Criar nova página
-        $page_id = wp_insert_post([
-            'post_title' => $projeto->name,
-            'post_name' => $projeto->slug,
-            'post_content' => $projeto->description ?: '',
-            'post_status' => 'publish',
-            'post_type' => 'page',
-            'comment_status' => 'closed',
-            'ping_status' => 'closed'
+        $posts = get_posts([
+            'post_type' => 'ql_public_project',
+            'meta_key' => '_ql_project_id',
+            'meta_value' => $projeto->id,
+            'numberposts' => 1,
+            'fields' => 'ids'
         ]);
         
-        if ($page_id && !is_wp_error($page_id)) {
-            // Adicionar metadados
-            update_post_meta($page_id, '_ql_project_id', $projeto->id);
-            update_post_meta($page_id, '_ql_project_type', 'project_page');
-            return $page_id;
-        }
-        
-        return false;
+        return $posts ? $posts[0] : false;
     }
     
     /**

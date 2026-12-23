@@ -43,6 +43,11 @@ class QL_Shortcodes {
             'limite' => 10
         ], $atts);
 
+        // Projeto sem página pública própria, aberto por quem tem acesso
+        if (!empty($_GET['projeto']) && is_string($_GET['projeto'])) {
+            return $this->single_project_shortcode(['slug' => sanitize_title(wp_unslash($_GET['projeto']))]);
+        }
+
         if (!is_user_logged_in() && $atts['mostrar'] === 'meus') {
             return '<p>' . __('Faça login para ver seus projetos.', 'quilombo-lab') . '</p>';
         }
@@ -50,7 +55,9 @@ class QL_Shortcodes {
         ob_start();
         ?>
         <div class="ql-dashboard">
-            <h2><?php _e('Laboratório de Projetos', 'quilombo-lab'); ?></h2>
+            <?php if (!is_page('laboratorio')): // na página do laboratório, o tema já mostra este título ?>
+                <h2><?php _e('Laboratório de Projetos', 'quilombo-lab'); ?></h2>
+            <?php endif; ?>
 
             <?php if (is_user_logged_in()): ?>
                 <div class="ql-dashboard-actions">
@@ -129,7 +136,13 @@ class QL_Shortcodes {
         ?>
         <div class="ql-projeto-single">
             <header class="ql-projeto-header">
-                <h1><?php echo esc_html($project->nome); ?></h1>
+                <?php if (!is_singular('ql_public_project')): // na página do projeto, o tema já mostra o título ?>
+                    <h1><?php echo esc_html($project->nome); ?></h1>
+                <?php endif; ?>
+                <?php $image = $this->get_project_image($project, 'large'); ?>
+                <?php if ($image): ?>
+                    <div class="ql-projeto-capa"><?php echo $image; ?></div>
+                <?php endif; ?>
                 <div class="ql-projeto-meta">
                     <span class="status status-<?php echo esc_attr($project->status); ?>">
                         <?php echo esc_html($this->get_status_label($project->status)); ?>
@@ -293,22 +306,26 @@ class QL_Shortcodes {
         return $output;
     }
 
+    /**
+     * Imagem do projeto (a da trilha do Moodle, quando existe)
+     */
+    private function get_project_image($project, $size) {
+        if (empty($project->featured_image_id)) {
+            return '';
+        }
+        return wp_get_attachment_image($project->featured_image_id, $size, false, ['alt' => $project->nome]);
+    }
+
     private function render_project_card($project, $atts = []) {
         ob_start();
 
-        // Obter imagem do projeto
-        $featured_image_id = isset($project->featured_image_id) ? $project->featured_image_id : null;
-        $image_url = null;
-
-        if ($featured_image_id) {
-            $image_url = wp_get_attachment_image_url($featured_image_id, 'medium');
-        }
+        $image = $this->get_project_image($project, 'medium_large');
 
         ?>
         <div class="ql-projeto-card">
-            <?php if ($image_url): ?>
+            <?php if ($image): ?>
                 <div class="ql-projeto-image">
-                    <img src="<?php echo esc_url($image_url); ?>" alt="<?php echo esc_attr($project->nome); ?>" />
+                    <?php echo $image; ?>
                 </div>
             <?php endif; ?>
 
@@ -452,7 +469,7 @@ class QL_Shortcodes {
                             <?php echo esc_html($this->get_status_label($task->status)); ?>
                         </span>
                     </div>
-                    <?php if ($task->user_name): ?>
+                    <?php if ($task->user_name && is_user_logged_in()): // nomes de pessoas só para quem entrou ?>
                         <div class="ql-timeline-user">
                             <?php echo esc_html($task->user_name); ?>
                         </div>
@@ -660,6 +677,7 @@ class QL_Shortcodes {
 
         $where = "1=1";
         $params = [];
+        $published = "(p.visibility = 'public' AND p.status NOT IN ('" . implode("', '", QL_Public::UNPUBLISHED_STATUSES) . "'))";
 
         if (isset($atts['mostrar']) && $atts['mostrar'] === 'meus' && is_user_logged_in()) {
             $where .= " AND (p.owner_id = %d OR p.id IN (
@@ -669,15 +687,15 @@ class QL_Shortcodes {
             $params[] = get_current_user_id();
             $params[] = get_current_user_id();
         } elseif (isset($atts['mostrar']) && $atts['mostrar'] === 'publicos') {
-            $where .= " AND p.visibility = 'public'";
+            $where .= " AND {$published}";
         } else {
             // 'todos': admins veem tudo; logados veem públicos + próprios/membro; visitantes só públicos
             if (current_user_can('ql_manage_all_projects')) {
                 // Admin — sem filtro de visibilidade
             } elseif (!is_user_logged_in()) {
-                $where .= " AND p.visibility = 'public'";
+                $where .= " AND {$published}";
             } else {
-                $where .= " AND (p.visibility = 'public' OR p.owner_id = %d OR p.id IN (
+                $where .= " AND ({$published} OR p.owner_id = %d OR p.id IN (
                     SELECT project_id FROM {$wpdb->prefix}ql_project_members
                     WHERE user_id = %d
                 ))";
@@ -699,12 +717,6 @@ class QL_Shortcodes {
         $params[] = intval($atts['limite']);
 
         $results = $wpdb->get_results($wpdb->prepare($sql, $params));
-
-        // Debug temporário - remover após diagnóstico
-        if (empty($results) && current_user_can('manage_options')) {
-            error_log('[QL_Shortcodes] get_projects SQL error: ' . $wpdb->last_error);
-            error_log('[QL_Shortcodes] get_projects SQL query: ' . $wpdb->last_query);
-        }
 
         return $results;
     }
@@ -762,7 +774,7 @@ class QL_Shortcodes {
         if (!$project) return false;
 
         // Projetos públicos todos podem ver
-        if ($project->visibilidade === 'public') {
+        if ($project->visibilidade === 'public' && !in_array($project->status, QL_Public::UNPUBLISHED_STATUSES, true)) {
             return true;
         }
 
@@ -824,7 +836,7 @@ class QL_Shortcodes {
     }
 
     private function get_project_url($project) {
-        return add_query_arg('projeto', $project->slug, home_url('/lab/'));
+        return QL_Public::get_project_url($project->id, $project->slug);
     }
 
     private function get_project_edit_url($project) {

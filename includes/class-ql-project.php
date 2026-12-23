@@ -207,7 +207,7 @@ class QL_Project {
     /**
      * Gerar slug único a partir do nome
      */
-    private function generate_unique_slug($name) {
+    public function generate_unique_slug($name) {
         global $wpdb;
         
         $base = sanitize_title($name) ?: 'projeto';
@@ -523,65 +523,18 @@ class QL_Project {
             return false;
         }
         
-        // Verificar se já existe página
-        $existing_page = get_posts([
-            'post_type' => 'page',
-            'meta_query' => [
-                [
-                    'key' => 'ql_project_id',
-                    'value' => $project_id,
-                    'compare' => '='
-                ]
-            ],
-            'posts_per_page' => 1
-        ]);
+        QL_Public::get_instance()->sync_public_post_on_update($project_id);
         
-        if (!empty($existing_page)) {
-            // Atualizar página existente para publicada
-            wp_update_post([
-                'ID' => $existing_page[0]->ID,
-                'post_status' => 'publish'
-            ]);
-            return $existing_page[0]->ID;
-        }
-        
-        // Criar nova página
-        $page_data = [
-            'post_title' => $project['name'],
-            'post_content' => $project['description'],
-            'post_status' => 'publish',
-            'post_type' => 'page',
-            'post_author' => $project['owner_id'],
-            'meta_input' => [
-                'ql_project_id' => $project_id,
-                'ql_project_type' => $project['project_type'],
-                'ql_auto_generated' => true
-            ]
-        ];
-        
-        $page_id = wp_insert_post($page_data);
-        
-        if ($page_id && !is_wp_error($page_id)) {
-            // Atualizar projeto com ID da página
-            global $wpdb;
-            $wpdb->update(
-                $this->table_name,
-                ['wordpress_page_id' => $page_id],
-                ['id' => $project_id],
-                ['%d'],
-                ['%d']
-            );
-            
-            return $page_id;
-        }
-        
-        return false;
+        return true;
     }
     
     /**
      * Despublicar página do projeto
      */
     private function unpublish_project_page($project_id) {
+        QL_Public::get_instance()->sync_public_post_on_update($project_id);
+        
+        // Página avulsa criada por versões anteriores
         $project = $this->get_by_id($project_id);
         if (!$project || empty($project['wordpress_page_id'])) {
             return false;

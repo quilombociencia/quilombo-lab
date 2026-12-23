@@ -9,6 +9,14 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 
 ### Alterado
 - O círculo de um grupo excluído no Moodle é arquivado: sai das listas e das contagens, mas mantém membros e histórico. Se o grupo voltar a aparecer, o círculo é restaurado
+- Cada projeto público tem uma única página, em `lab/projeto/<projeto>/`; os endereços antigos redirecionam
+- Projetos inativos ou em formação não aparecem para visitantes, nem os nomes das pessoas na linha do tempo
+
+### Corrigido
+- A imagem da trilha do Moodle aparece na página do projeto e no laboratório, e acompanha trocas feitas no Moodle
+- Editar um projeto não apaga mais a sua página pública
+- A sincronização não altera mais a data de criação do projeto
+- O token do Moodle não é mais gravado no log nem no banco ao importar imagens
 
 ## [1.3.0] - 2026-12-22
 
