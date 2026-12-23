@@ -835,3 +835,37 @@
         --ql-public-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
     }
 }
+
+/* Gestão Coletiva na página do projeto */
+.ql-projeto-gestao {
+    margin: 30px 0;
+}
+
+.ql-gestao-abas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid #ddd;
+}
+
+.ql-gestao-abas a {
+    padding: 10px 16px;
+    border-bottom: 3px solid transparent;
+    text-decoration: none;
+}
+
+.ql-gestao-abas a.ativa {
+    border-bottom-color: currentColor;
+    font-weight: 600;
+}
+
+.ql-projeto-gestao .gc-projeto-painel,
+.ql-projeto-gestao .gc-projeto-lancamentos-container,
+.ql-projeto-gestao .gc-projeto-livro-caixa-container {
+    padding: 0;
+}
+
+.ql-projeto-gestao .gc-table-container {
+    overflow-x: auto;
+}

@@ -8,6 +8,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 ## [Não lançado]
 
 ### Adicionado
+- Seção Gestão Coletiva na página do projeto, com painel, lançamentos e livro-caixa do fundo. Só aparece com o plugin Gestão Coletiva ativo e o fundo ligado ao projeto. `mostrar_gestao="nao"` em `[ql_projeto]` a esconde
 - Papéis que o Moodle já tem com outro nome técnico são reconhecidos e não são criados de novo: `manager`, `teacher`, `operator`, `communicator` e `documenting`, quando se chamam Gestão, Orientação, Operação, Comunicação e Documentação. O Gerente comum continua de fora
 - Conta ativa do WordPress sem nome ou sobrenome é ligada ao Moodle pelo e-mail, e o que falta é copiado de lá. Em cadastro aberto ao público não
 - O formulário do projeto mostra o limite para doações anônimas e, quando o limite é por projeto, permite alterá-lo

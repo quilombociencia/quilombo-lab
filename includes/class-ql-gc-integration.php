@@ -340,6 +340,54 @@ class QL_GC_Integration {
     }
     
     /**
+     * Seção Gestão Coletiva da página do projeto: as telas públicas do fundo, uma por aba.
+     * Só aparece com o plugin ativo, o fundo ligado ao projeto e visível para a pessoa.
+     */
+    public function render_public_section($project_id) {
+        $tabs = [
+            'painel' => [__('Painel', 'quilombo-lab'), 'gc_projeto_painel'],
+            'lancamentos' => [__('Lançamentos', 'quilombo-lab'), 'gc_projeto_lancamentos'],
+            'livro-caixa' => [__('Livro-caixa', 'quilombo-lab'), 'gc_projeto_livro_caixa']
+        ];
+        $tabs = array_filter($tabs, fn($tab) => shortcode_exists($tab[1]));
+        
+        if (!$tabs || !class_exists('GC_Permissao') || !$this->can_link_funds()) {
+            return '';
+        }
+        $fund = $this->get_gc_project_by_ql_id($project_id);
+        if (!$fund || !GC_Permissao::pode('ver', $fund->id)) {
+            return '';
+        }
+        
+        // Os formulários de período e de busca da Gestão Coletiva voltam para esta página sem a aba
+        $asked = sanitize_key($_GET['gestao'] ?? '');
+        if (!$asked && (isset($_GET['inicio']) || isset($_GET['fim']))) {
+            $asked = 'livro-caixa';
+        } elseif (!$asked && isset($_GET['numero'])) {
+            $asked = 'lancamentos';
+        }
+        $current = isset($tabs[$asked]) ? $asked : array_key_first($tabs);
+        $base = remove_query_arg(['gestao', 'inicio', 'fim', 'numero']);
+        
+        ob_start();
+        ?>
+        <section class="ql-projeto-gestao" id="gestao-coletiva">
+            <h3><?php _e('Gestão Coletiva', 'quilombo-lab'); ?></h3>
+            <nav class="ql-gestao-abas" aria-label="<?php esc_attr_e('Gestão Coletiva', 'quilombo-lab'); ?>">
+                <?php foreach ($tabs as $key => [$label]): ?>
+                    <a href="<?php echo esc_url(add_query_arg('gestao', $key, $base) . '#gestao-coletiva'); ?>" <?php echo $key === $current ? 'class="ativa" aria-current="page"' : ''; ?>><?php echo esc_html($label); ?></a>
+                <?php endforeach; ?>
+            </nav>
+            <?php echo do_shortcode(sprintf('[%s id="%d" cabecalho="nao"]', $tabs[$current][1], $fund->id)); ?>
+        </section>
+        <?php if ($asked): ?>
+        <script>document.addEventListener('DOMContentLoaded', function() { document.getElementById('gestao-coletiva').scrollIntoView(); });</script>
+        <?php endif; ?>
+        <?php
+        return ob_get_clean();
+    }
+    
+    /**
      * As tabelas da Gestão Coletiva existem e já guardam o projeto do fundo
      */
     private function can_link_funds() {
