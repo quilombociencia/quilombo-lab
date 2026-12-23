@@ -893,6 +893,7 @@ class QuilomboLaboratorio {
     public function deactivate() {
         // Remover cron jobs
         wp_clear_scheduled_hook('ql_daily_cleanup');
+        wp_clear_scheduled_hook('ql_moodle_groups_sync');
         
         // Flush rewrite rules
         flush_rewrite_rules();

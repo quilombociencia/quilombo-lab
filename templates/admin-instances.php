@@ -1441,6 +1441,10 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
+                    const avisos = data.data.result.errors || [];
+                    if (avisos.length) {
+                        alert('Sincronização concluída com avisos:\n\n' + avisos.join('\n'));
+                    }
                     location.reload(); // Recarregar para mostrar novas instâncias
                 } else {
                     alert('Erro na sincronização: ' + (data.data.message || 'Erro desconhecido'));
@@ -2126,6 +2130,12 @@ function render_instances_tree($hierarchy, $instances_system) {
         $output .= '<span class="dashicons ' . $type_config['icon'] . '"></span>';
         $output .= '<strong>' . esc_html($instance->name) . '</strong>';
         $output .= '<span class="ql-instance-type">(' . $type_config['label'] . ')</span>';
+        if ($instance->type === 'circulo' && $instance->project_id) {
+            $project = QL_Project::get_instance()->get_by_id($instance->project_id);
+            if ($project) {
+                $output .= '<span class="ql-instance-type">— Projeto: ' . esc_html($project['name']) . '</span>';
+            }
+        }
         $output .= '<span class="ql-instance-status ' . $instance->status . '">' . ucfirst($instance->status) . '</span>';
         $output .= '</div>';
         $output .= '<div class="ql-member-count">' . count($members) . ' membros</div>';

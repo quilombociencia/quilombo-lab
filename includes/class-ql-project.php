@@ -297,12 +297,20 @@ class QL_Project {
             return;
         }
         
-        // Contar membros restantes
-        $members = $instances->get_instance_members($instance_id);
+        // Só reage quando este círculo acaba de cair de 3 para 2 membros
+        if (count($instances->get_instance_members($instance_id)) !== 2) {
+            return;
+        }
+        
+        // Outro círculo completo mantém o projeto ativo
+        foreach ($this->get_project_circles($project_id) as $circle) {
+            if (count($instances->get_instance_members($circle->id)) >= 3) {
+                return;
+            }
+        }
         
         $project = $this->get_by_id($project_id);
-        
-        if (count($members) < 3 && $project && $project['status'] === 'active') {
+        if ($project && $project['status'] === 'active') {
             $this->deactivate_project($project_id, 'insufficient_members');
         }
     }
@@ -314,7 +322,7 @@ class QL_Project {
         global $wpdb;
         
         $project = $this->get_by_id($project_id);
-        if (!$project || $project['status'] === 'active') {
+        if (!$project || in_array($project['status'], ['active', 'completed', 'archived', 'cancelled'], true)) {
             return;
         }
         
@@ -324,25 +332,21 @@ class QL_Project {
         
         $instances = QL_Instances::get_instance();
         
-        // Buscar círculo principal do projeto
-        $project_circles = $this->get_project_circles($project_id);
-        if (empty($project_circles)) {
-            return;
+        // Basta um círculo do projeto cumprir os requisitos
+        $largest = 0;
+        foreach ($this->get_project_circles($project_id) as $circle) {
+            $members = $instances->get_instance_members($circle->id);
+            $largest = max($largest, count($members));
+            
+            if ($this->check_activation_requirements($project_id, $circle->id, $members)) {
+                $this->activate_project($project_id, $circle->id);
+                return;
+            }
         }
         
-        $main_circle = $project_circles[0]; // Primeiro círculo (inicial)
-        $members = $instances->get_instance_members($main_circle->id);
-        
-        // Verificar requisitos de ativação
-        $activation_ready = $this->check_activation_requirements($project_id, $main_circle->id, $members);
-        
-        if ($activation_ready) {
-            $this->activate_project($project_id);
-        } else {
-            // Atualizar status para "forming" se tem pelo menos 2 pessoas
-            if (count($members) >= 2 && $project['status'] === 'initial') {
-                $this->update_project_status($project_id, 'forming');
-            }
+        // Em formação a partir de 2 pessoas
+        if ($largest >= 2 && $project['status'] === 'initial') {
+            $this->update_project_status($project_id, 'forming');
         }
     }
     
@@ -378,7 +382,7 @@ class QL_Project {
     /**
      * Ativar projeto
      */
-    public function activate_project($project_id) {
+    public function activate_project($project_id, $circle_id = null) {
         global $wpdb;
         
         $project = $this->get_by_id($project_id);
@@ -393,24 +397,13 @@ class QL_Project {
             return false;
         }
         
-        // Atualizar círculo para "complete"
-        $project_circles = $this->get_project_circles($project_id);
-        if (!empty($project_circles)) {
-            $main_circle = $project_circles[0];
-            
-            if (class_exists('QL_Instances')) {
-                $instances = QL_Instances::get_instance();
-                $instances->update_instance_status($main_circle->id, 'complete');
-            }
-        }
-        
         // Publicar página do projeto no WordPress
         $this->publish_project_page($project_id);
         
         // Disparar hooks
         do_action('ql_project_activated', $project_id, $project);
-        if (!empty($project_circles)) {
-            do_action('ql_circle_formed', $project_circles[0]->id, $project_id);
+        if ($circle_id) {
+            do_action('ql_circle_formed', $circle_id, $project_id);
         }
         
         error_log("QL Project: Projeto {$project_id} ativado - círculo completo formado");
@@ -481,6 +474,7 @@ class QL_Project {
         return $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM $instances_table 
              WHERE type = 'circulo' 
+             AND status != 'deleted'
              AND JSON_EXTRACT(metadata, '$.project_id') = %d 
              ORDER BY created_at ASC",
             $project_id
