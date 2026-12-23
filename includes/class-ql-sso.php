@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Classe para Single Sign-On (SSO) entre WordPress, Moodle, Kanboard e Gestão Coletiva
+ * Classe para Single Sign-On (SSO) entre WordPress, Moodle e Gestão Coletiva
  */
 class QL_SSO {
     
@@ -141,7 +141,6 @@ class QL_SSO {
         $systems = ['wordpress' => true];
         if ($mapping) {
             if ($mapping->moodle_user_id) $systems['moodle'] = $mapping->moodle_user_id;
-            if ($mapping->kanboard_user_id) $systems['kanboard'] = $mapping->kanboard_user_id;
             $systems['gc'] = true; // Sempre disponível (mesmo banco)
         }
         
@@ -222,11 +221,6 @@ class QL_SSO {
             $this->create_moodle_session($mapping->moodle_user_id, $user_data);
         }
         
-        // Propagar para Kanboard (se configurado)
-        if ($mapping->kanboard_user_id) {
-            $this->create_kanboard_session($mapping->kanboard_user_id, $user_data);
-        }
-        
         // GC usa a mesma sessão do WordPress, então não precisa propagar
     }
     
@@ -251,23 +245,6 @@ class QL_SSO {
     }
     
     /**
-     * Criar sessão no Kanboard
-     */
-    private function create_kanboard_session($kanboard_user_id, $user_data) {
-        try {
-            // Kanboard suporta integração via API ou banco
-            // Aqui implementaríamos a criação de sessão via API do Kanboard
-            
-            update_user_meta($user_data['wp_user_id'], 'ql_kanboard_sso_pending', $kanboard_user_id);
-            
-            error_log("SSO: Kanboard session created for user {$kanboard_user_id}");
-            
-        } catch (Exception $e) {
-            error_log("SSO Kanboard Error: " . $e->getMessage());
-        }
-    }
-    
-    /**
      * Propagar logout para outros sistemas
      */
     private function propagate_logout_to_systems($sso_token) {
@@ -283,11 +260,6 @@ class QL_SSO {
         if (isset($systems['moodle'])) {
             $this->logout_moodle_session($systems['moodle']);
         }
-        
-        // Logout do Kanboard
-        if (isset($systems['kanboard'])) {
-            $this->logout_kanboard_session($systems['kanboard']);
-        }
     }
     
     /**
@@ -297,15 +269,6 @@ class QL_SSO {
         // Implementar logout do Moodle
         delete_user_meta($this->get_wp_user_by_moodle_id($moodle_user_id), 'ql_moodle_sso_pending');
         error_log("SSO: Moodle logout for user {$moodle_user_id}");
-    }
-    
-    /**
-     * Logout do Kanboard
-     */
-    private function logout_kanboard_session($kanboard_user_id) {
-        // Implementar logout do Kanboard
-        delete_user_meta($this->get_wp_user_by_kanboard_id($kanboard_user_id), 'ql_kanboard_sso_pending');
-        error_log("SSO: Kanboard logout for user {$kanboard_user_id}");
     }
     
     /**
@@ -391,9 +354,6 @@ class QL_SSO {
             case 'moodle':
                 $valid = ($mapping->moodle_user_id == $external_user_id);
                 break;
-            case 'kanboard':
-                $valid = ($mapping->kanboard_user_id == $external_user_id);
-                break;
         }
         
         if (!$valid) {
@@ -459,20 +419,6 @@ class QL_SSO {
             SELECT wp_user_id FROM {$wpdb->prefix}ql_user_mappings 
             WHERE moodle_user_id = %d
         ", $moodle_user_id));
-        
-        return $user_id ?: 0;
-    }
-    
-    /**
-     * Obter usuário WordPress por ID do Kanboard
-     */
-    private function get_wp_user_by_kanboard_id($kanboard_user_id) {
-        global $wpdb;
-        
-        $user_id = $wpdb->get_var($wpdb->prepare("
-            SELECT wp_user_id FROM {$wpdb->prefix}ql_user_mappings 
-            WHERE kanboard_user_id = %d
-        ", $kanboard_user_id));
         
         return $user_id ?: 0;
     }

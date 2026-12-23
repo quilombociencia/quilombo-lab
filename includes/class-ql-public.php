@@ -545,27 +545,15 @@ class QL_Public {
      * Verificar se um projeto é o projeto do coletivo
      */
     public static function is_collective_project($project_id) {
-        $settings = get_option('quilombo_laboratorio_settings', []);
-        $projeto_coletivo_id = $settings['projeto_coletivo_id'] ?? 0;
-        
-        return $projeto_coletivo_id > 0 && $projeto_coletivo_id == $project_id;
+        $project = self::get_collective_project();
+        return $project && (int) $project['id'] === (int) $project_id;
     }
     
     /**
-     * Obter o projeto do coletivo
+     * Projeto do Coletivo: is_coletivo é a única definição
      */
     public static function get_collective_project() {
-        $settings = get_option('quilombo_laboratorio_settings', []);
-        $projeto_coletivo_id = $settings['projeto_coletivo_id'] ?? 0;
-        
-        if ($projeto_coletivo_id <= 0) {
-            return null;
-        }
-        
-        global $wpdb;
-        return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}ql_projects WHERE id = %d",
-            $projeto_coletivo_id
-        ), ARRAY_A);
+        $project = QL_Project::get_instance()->get_coletivo();
+        return $project ? (array) $project : null;
     }
 }

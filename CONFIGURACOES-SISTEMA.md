@@ -19,12 +19,12 @@ O sistema de configurações foi completamente reorganizado para eliminar valore
 
 #### **2. 🔗 Integrações**
 - **Moodle**: URL, token da API, curso padrão
-- **Bancos Externos**: Nomes de bancos do Moodle e Kanboard
+- **Bancos Externos**: Nome do banco do Moodle
 - **Gestão Coletiva**: Integração e auto-criação de lançamentos
 
 #### **3. ⚙️ Sistema**
 - **Uploads**: Tamanho máximo, tipos permitidos, diretório
-- **Paths**: Banco Kanboard, diretório de logs
+- **Paths**: Diretório de logs
 - **Permissões**: Boards públicos, autenticação
 
 #### **4. 🛠️ Avançado**
@@ -41,12 +41,8 @@ O sistema de configurações foi completamente reorganizado para eliminar valore
 'owner_id' => 1,
 'created_by' => 1,
 
-// Paths absolutos
-$this->kanboard_db_path = '/var/www/html/lab/data/db.sqlite';
-
 // Bancos de dados fixos
 "mysql:host=" . DB_HOST . ";dbname=moodle_escola;charset=utf8mb4"
-"mysql:host=" . DB_HOST . ";dbname=kanboard;charset=utf8mb4"
 
 // CDNs fixos
 'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js'
@@ -64,9 +60,6 @@ $this->kanboard_db_path = '/var/www/html/lab/data/db.sqlite';
 // IDs dinâmicos
 'owner_id' => QL_Config::get_default_admin_id(),
 'created_by' => QL_Config::get_current_or_default_user_id(),
-
-// Paths configuráveis
-$this->kanboard_db_path = QL_Config::get_kanboard_db_path();
 
 // Bancos dinâmicos
 $database_name = QL_Config::get_moodle_database_name();
@@ -139,8 +132,6 @@ Interface administrativa para gerenciamento de configurações
     'moodle_token' => 'token_secreto',
     'moodle_default_course_id' => 1,
     'moodle_database_name' => 'moodle_escola',
-    'kanboard_database_name' => 'kanboard',
-    'gc_integration_enabled' => true,
     'auto_create_gc_expenses' => true
 ]
 ```
@@ -151,7 +142,6 @@ Interface administrativa para gerenciamento de configurações
     'max_file_upload_size' => 10,
     'allowed_file_types' => 'jpg,jpeg,png,gif,pdf,doc,docx,txt,zip',
     'upload_directory' => 'quilombo-lab',
-    'kanboard_db_path' => '/wp-content/kanboard/db.sqlite',
     'logs_directory' => '/wp-content/logs/quilombo-lab',
     'enable_public_boards' => false,
     'require_login_for_view' => true
@@ -167,7 +157,6 @@ Interface administrativa para gerenciamento de configurações
     'cache_timeout' => 60,
     'fullcalendar_cdn' => 'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js',
     'fontawesome_cdn' => 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css',
-    'enable_kanboard_migration' => true,
     'auto_backup_before_migration' => true
 ]
 ```

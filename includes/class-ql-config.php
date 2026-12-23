@@ -166,14 +166,6 @@ class QL_Config {
     }
     
     /**
-     * Obter path do banco Kanboard para migração
-     * Substitui: '/var/www/html/lab/data/db.sqlite'
-     */
-    public static function get_kanboard_db_path() {
-        return self::get('system', 'kanboard_db_path', WP_CONTENT_DIR . '/kanboard/db.sqlite');
-    }
-    
-    /**
      * Obter configurações do Moodle
      * Substitui: URLs hardcoded e course ID = 1
      */
@@ -185,14 +177,6 @@ class QL_Config {
             'database' => self::get('integration', 'moodle_database_name', 'moodle_escola'),
             'dataroot' => self::get('integration', 'moodle_dataroot', '/var/www/moodledata')
         ];
-    }
-    
-    /**
-     * Obter nome do banco Kanboard
-     * Substitui: 'dbname=kanboard'
-     */
-    public static function get_kanboard_database_name() {
-        return self::get('integration', 'kanboard_database_name', 'kanboard');
     }
     
     /**
@@ -241,13 +225,6 @@ class QL_Config {
     }
     
     /**
-     * Verificar se integração GC está ativa
-     */
-    public static function is_gc_integration_enabled() {
-        return self::get('integration', 'gc_integration_enabled', false);
-    }
-    
-    /**
      * Verificar se deve auto-criar lançamentos GC
      */
     public static function should_auto_create_gc_expenses() {
@@ -269,13 +246,6 @@ class QL_Config {
      */
     public static function are_public_boards_enabled() {
         return self::get('system', 'enable_public_boards', false);
-    }
-    
-    /**
-     * Verificar se migração Kanboard está habilitada
-     */
-    public static function is_kanboard_migration_enabled() {
-        return self::get('advanced', 'enable_kanboard_migration', true);
     }
     
     /**

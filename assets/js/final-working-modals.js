@@ -177,6 +177,10 @@
                                             <input type="number" name="estimated_hours" value="${taskData.estimated_hours || ''}" step="0.5" min="0">
                                         </div>
                                     </div>
+                                    <div class="ql-final-field">
+                                        <label>Custo (R$)</label>
+                                        <input type="number" name="estimated_cost" value="${parseFloat(taskData.estimated_cost) || ''}" step="0.01" min="0">
+                                    </div>
                                 </div>
                                 
                                 <div class="ql-final-meta">
@@ -281,6 +285,10 @@
                                     <div class="ql-final-field">
                                         <label>Data Limite (opcional)</label>
                                         <input type="date" name="due_date">
+                                    </div>
+                                    <div class="ql-final-field">
+                                        <label>Custo em R$ (opcional)</label>
+                                        <input type="number" name="estimated_cost" step="0.01" min="0">
                                     </div>
                                 </div>
                             </form>
