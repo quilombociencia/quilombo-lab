@@ -166,6 +166,9 @@ class QL_Shortcodes {
                 </div>
             <?php endif; ?>
 
+            <?php echo QL_Project_Roles::get_instance()->render_public_section($project->id); ?>
+            <?php echo QL_Project_Authors::get_instance()->render_public_section($project->id); ?>
+
             <?php if ($atts['mostrar_timeline'] === 'sim'): ?>
                 <div class="ql-projeto-timeline">
                     <h3><?php _e('Linha do Tempo', 'quilombo-lab'); ?></h3>

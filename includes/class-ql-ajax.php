@@ -143,6 +143,7 @@ class QL_Ajax {
                 'start_date' => !empty($_POST['start_date']) ? sanitize_text_field($_POST['start_date']) : null,
                 'time_estimated' => !empty($_POST['time_estimated']) ? floatval($_POST['time_estimated']) : 0,
                 'score' => intval($_POST['score'] ?? 0),
+                'estimated_cost' => max(0, floatval($_POST['estimated_cost'] ?? 0)),
                 'color_id' => sanitize_text_field($_POST['color_id'] ?? 'blue'),
                 'tags' => sanitize_text_field($_POST['tags'] ?? ''),
                 'reference' => sanitize_text_field($_POST['reference'] ?? '')
@@ -220,6 +221,10 @@ class QL_Ajax {
             
             if (isset($_POST['score'])) {
                 $task_data['score'] = intval($_POST['score']);
+            }
+            
+            if (isset($_POST['estimated_cost'])) {
+                $task_data['estimated_cost'] = max(0, floatval($_POST['estimated_cost']));
             }
             
             // Datas

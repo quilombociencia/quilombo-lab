@@ -38,50 +38,6 @@ class QL_Project {
     }
     
     /**
-     * Criar projeto do laboratório a partir de projeto GC
-     */
-    public static function create_from_gc_project($gc_projeto_id, $projeto_data) {
-        // Esta função é chamada via integração
-        return QL_GC_Integration::get_instance()->on_gc_project_created($gc_projeto_id, $projeto_data);
-    }
-    
-    /**
-     * Sincronizar projeto com dados do GC
-     */
-    public static function sync_from_gc_project($ql_project_id, $projeto_data) {
-        global $wpdb;
-        
-        $update_data = [
-            'name' => $projeto_data['nome'],
-            'description' => $projeto_data['descricao'] ?? '',
-            'status' => self::map_gc_status_to_ql($projeto_data['status']),
-            'updated_at' => current_time('mysql')
-        ];
-        
-        $result = $wpdb->update(
-            $wpdb->prefix . 'ql_projects',
-            $update_data,
-            ['id' => $ql_project_id]
-        );
-        
-        return $result;
-    }
-    
-    /**
-     * Mapear status do GC para QL
-     */
-    private static function map_gc_status_to_ql($gc_status) {
-        $status_map = [
-            'ativo' => 'active',
-            'pausado' => 'on_hold',
-            'concluido' => 'completed',
-            'cancelado' => 'archived'
-        ];
-        
-        return $status_map[$gc_status] ?? 'active';
-    }
-    
-    /**
      * Obter projetos do usuário
      */
     public function get_user_projects($user_id = null) {
@@ -862,13 +818,11 @@ class QL_Project {
         }
         
         // Desmarcar outros projetos como coletivo (só pode haver um)
-        $wpdb->update(
-            $this->table_name,
-            ['is_coletivo' => 0],
-            [],
-            ['%d'],
-            []
-        );
+        $previous = $this->get_coletivo();
+        if ($previous && (int) $previous->id === (int) $project_id) {
+            return true;
+        }
+        $wpdb->query("UPDATE {$this->table_name} SET is_coletivo = 0 WHERE is_coletivo = 1");
         
         // Marcar este projeto como coletivo
         $result = $wpdb->update(

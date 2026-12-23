@@ -992,7 +992,7 @@ class QL_Instances {
         $expected = [];
         foreach ($moodle_users as $moodle_user) {
             $wp_user = !empty($moodle_user['email']) ? get_user_by('email', $moodle_user['email']) : false;
-            if ($wp_user) {
+            if ($wp_user && !QL_User_Sync::is_inactive($wp_user->ID)) {
                 $expected[$wp_user->ID] = $wp_user->ID;
             } else {
                 $result['unknown']++;
@@ -1186,7 +1186,7 @@ class QL_Instances {
         }
         
         $circle = $this->get_instance_by_id($instance_id);
-        if (!$circle || !current_user_can('ql_manage_circulos')) {
+        if (!$circle) {
             return false;
         }
         

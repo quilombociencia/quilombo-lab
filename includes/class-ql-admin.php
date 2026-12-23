@@ -1111,6 +1111,8 @@ class QL_Admin {
                 ['%d']
             );
             
+            QL_Project::get_instance()->mark_as_coletivo($novo_projeto_id);
+            
             // 4. Se o projeto tem trilha Moodle correspondente, marcar mapeamento como coletivo
             if ($projeto->moodle_course_id) {
                 $wpdb->update(
@@ -1125,25 +1127,6 @@ class QL_Admin {
                 update_option('quilombo_laboratorio_trilha_coletivo', $projeto->moodle_course_id);
                 
                 error_log("QL Admin: Trilha Moodle {$projeto->moodle_course_id} automaticamente definida como trilha do coletivo");
-            }
-            
-            // 5. Integração com Gestão Coletiva (se disponível)
-            if (class_exists('GC_Trilha') && $projeto->moodle_course_id) {
-                try {
-                    $trilha_data = [
-                        'course_id' => $projeto->moodle_course_id,
-                        'name' => $projeto->name,
-                        'is_collective' => true
-                    ];
-                    
-                    // Sincronizar com GC como fundo do coletivo
-                    $fundo_id = GC_Trilha::sincronizar_trilha_coletivo($trilha_data);
-                    if ($fundo_id) {
-                        error_log("QL Admin: Projeto coletivo sincronizado com GC - Fundo ID: {$fundo_id}");
-                    }
-                } catch (Exception $e) {
-                    error_log("QL Admin: Erro na sincronização GC: " . $e->getMessage());
-                }
             }
             
             add_settings_error(
@@ -1169,155 +1152,6 @@ class QL_Admin {
                 'error'
             );
         }
-    }
-    
-    /**
-     * Processar mudança da trilha do coletivo (FUNÇÃO LEGACY - MANTER COMPATIBILIDADE)
-     */
-    private function processar_mudanca_trilha_coletivo($trilha_anterior, $nova_trilha) {
-        global $wpdb;
-        
-        // Salvar separadamente para consulta rápida
-        update_option('quilombo_laboratorio_trilha_coletivo', $nova_trilha);
-        
-        // Log da mudança
-        error_log("QL Admin: Trilha do coletivo alterada de {$trilha_anterior} para {$nova_trilha}");
-        
-        // GARANTIR QUE APENAS UM PROJETO COLETIVO EXISTE
-        try {
-            // 1. Remover marcação de coletivo de todos os mapeamentos
-            $wpdb->update(
-                $wpdb->prefix . 'ql_moodle_mappings',
-                ['is_collective' => 0],
-                ['is_collective' => 1],
-                ['%d'],
-                ['%d']
-            );
-            error_log("QL Admin: Removidas marcações coletivas de mapeamentos anteriores");
-            
-            // 2. Remover marcação de coletivo de todos os projetos
-            $wpdb->query("
-                UPDATE {$wpdb->prefix}ql_projects 
-                SET settings = JSON_REMOVE(settings, '$.is_collective_project')
-                WHERE JSON_EXTRACT(settings, '$.is_collective_project') = true
-            ");
-            error_log("QL Admin: Removidas marcações coletivas de projetos anteriores");
-            
-            // 3. Marcar novo mapeamento como coletivo
-            $updated_mapping = $wpdb->update(
-                $wpdb->prefix . 'ql_moodle_mappings',
-                ['is_collective' => 1],
-                ['moodle_course_id' => $nova_trilha],
-                ['%d'],
-                ['%d']
-            );
-            
-            if ($updated_mapping) {
-                error_log("QL Admin: Mapeamento da trilha {$nova_trilha} marcado como coletivo");
-                
-                // 4. Buscar e marcar projeto correspondente como coletivo
-                $project_id = $wpdb->get_var($wpdb->prepare(
-                    "SELECT ql_project_id FROM {$wpdb->prefix}ql_moodle_mappings WHERE moodle_course_id = %d",
-                    $nova_trilha
-                ));
-                
-                if ($project_id) {
-                    // Buscar settings atuais do projeto
-                    $current_settings = $wpdb->get_var($wpdb->prepare(
-                        "SELECT settings FROM {$wpdb->prefix}ql_projects WHERE id = %d",
-                        $project_id
-                    ));
-                    
-                    $settings = json_decode($current_settings, true) ?: [];
-                    $settings['is_collective_project'] = true;
-                    
-                    $wpdb->update(
-                        $wpdb->prefix . 'ql_projects',
-                        ['settings' => json_encode($settings)],
-                        ['id' => $project_id],
-                        ['%s'],
-                        ['%d']
-                    );
-                    
-                    error_log("QL Admin: Projeto {$project_id} marcado como coletivo");
-                    
-                    add_settings_error(
-                        'quilombo_laboratorio_settings',
-                        'trilha_coletivo_updated',
-                        sprintf(__('Trilha do coletivo alterada com sucesso! Projeto #%d agora é o projeto coletivo único.', 'quilombo-lab'), $project_id),
-                        'updated'
-                    );
-                } else {
-                    error_log("QL Admin: Trilha {$nova_trilha} não possui projeto correspondente ainda");
-                    
-                    add_settings_error(
-                        'quilombo_laboratorio_settings',
-                        'trilha_coletivo_no_project',
-                        __('Trilha coletiva configurada, mas ainda não há projeto correspondente. Execute a sincronização Moodle.', 'quilombo-lab'),
-                        'notice-warning'
-                    );
-                }
-            } else {
-                error_log("QL Admin: Trilha {$nova_trilha} não encontrada nos mapeamentos");
-                
-                add_settings_error(
-                    'quilombo_laboratorio_settings',
-                    'trilha_coletivo_not_found',
-                    __('Trilha selecionada não foi encontrada. Execute a sincronização Moodle primeiro.', 'quilombo-lab'),
-                    'error'
-                );
-            }
-            
-        } catch (Exception $e) {
-            error_log("QL Admin: Erro ao processar mudança de trilha coletiva: " . $e->getMessage());
-            
-            add_settings_error(
-                'quilombo_laboratorio_settings',
-                'trilha_coletivo_error',
-                __('Erro ao alterar trilha coletiva. Verifique os logs.', 'quilombo-lab'),
-                'error'
-            );
-        }
-        
-        // Notificar Gestão Coletiva sobre a mudança (se integração estiver ativa)
-        $this->notificar_gestao_coletiva_mudanca_trilha($nova_trilha);
-    }
-    
-    /**
-     * Notificar Gestão Coletiva sobre mudança de trilha
-     */
-    private function notificar_gestao_coletiva_mudanca_trilha($trilha_id) {
-        // Integração com plugin Gestão Coletiva
-        if (class_exists('GC_Trilha')) {
-            try {
-                // Buscar dados da trilha
-                $trilha_data = $this->get_dados_trilha($trilha_id);
-                
-                // Criar/atualizar trilha na Gestão Coletiva
-                $fundo_id = GC_Trilha::sincronizar_trilha_coletivo($trilha_data);
-                
-                error_log("Quilombo Laboratório: Trilha {$trilha_id} sincronizada como fundo {$fundo_id} na Gestão Coletiva");
-                
-            } catch (Exception $e) {
-                error_log("Quilombo Laboratório: Erro ao sincronizar trilha {$trilha_id}: " . $e->getMessage());
-            }
-        }
-    }
-    
-    /**
-     * Obter dados de uma trilha específica
-     */
-    private function get_dados_trilha($trilha_id) {
-        $trilhas = $this->get_trilhas_moodle();
-        $trilha = array_filter($trilhas, function($t) use ($trilha_id) {
-            return $t['id'] == $trilha_id;
-        });
-        
-        if (empty($trilha)) {
-            throw new Exception("Trilha {$trilha_id} não encontrada");
-        }
-        
-        return array_values($trilha)[0];
     }
     
     /**
@@ -2080,7 +1914,7 @@ class QL_Admin {
             min-height: 200px;
         }
         
-        /* Cards das tarefas - estilo Kanboard aprimorado */
+        /* Cards das tarefas - estilo aprimorado */
         .ql-kanban-task {
             background: white;
             border: 1px solid #e1e5e9;
@@ -3928,7 +3762,7 @@ class QL_Admin {
         // Integrações ativas
         $integrations = [
             'moodle' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}ql_moodle_mappings"),
-            'gc_sync' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}gc_lab_sync_mappings WHERE sync_status = 'active'"),
+            'gc_sync' => class_exists('GC_Projeto') ? $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}gc_projetos WHERE ql_project_id IS NOT NULL") : 0,
             'user_sync' => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}ql_user_mappings WHERE sync_status = 'synced'")
         ];
         
@@ -4034,7 +3868,7 @@ class QL_Admin {
                                 ❌ Tabelas não encontradas
                             <?php endif; ?>
                         </div>
-                        <p><small>WordPress nativo (sem Kanboard)</small></p>
+                        <p><small>WordPress nativo</small></p>
                     </div>
                     
                     <div class="ql-integration-card">
@@ -4138,11 +3972,10 @@ class QL_Admin {
                     <div class="ql-architecture-benefits">
                         <h4>✅ Benefícios da Nova Arquitetura:</h4>
                         <ul>
-                            <li><strong>2 sistemas</strong> (antes eram 3 com Kanboard)</li>
+                            <li><strong>2 sistemas</strong>: Moodle e WordPress</li>
                             <li><strong>1 SSO</strong> via SAML2 para autenticação unificada</li>
                             <li><strong>Gestão de projetos nativa</strong> no Quilombo Laboratório</li>
                             <li><strong>Sincronização automática</strong> de usuários Moodle → WordPress</li>
-                            <li><strong>Migração manual</strong> controlada dos dados do Kanboard</li>
                         </ul>
                     </div>
                 </div>
@@ -4182,7 +4015,7 @@ class QL_Admin {
                                 📥 Importar Usuários do Moodle
                             </button>
                             <button type="button" id="ql-sync-all-users" class="button button-secondary">
-                                🔄 Sincronizar Todos os Usuários
+                                🔄 Verificar Contas no Moodle
                             </button>
                         </div>
                         <div id="ql-user-sync-results" class="ql-sync-results" style="display: none;">
@@ -4193,8 +4026,8 @@ class QL_Admin {
                             <ul>
                                 <li><strong>Importação automática:</strong> Usuários do Moodle são importados automaticamente quando fazem login via SAML</li>
                                 <li><strong>Importação manual:</strong> Use o botão acima para importar todos os usuários ativos do Moodle</li>
-                                <li><strong>Sincronização:</strong> Mantém dados atualizados entre Moodle e WordPress</li>
-                                <li><strong>Sem Kanboard:</strong> A gestão de projetos agora é 100% nativa no Quilombo Laboratório</li>
+                                <li><strong>Contas criadas no WordPress:</strong> São ligadas à pessoa do Moodle com o mesmo e-mail, nome e sobrenome, ou criadas lá quando o envio ao Moodle está ligado. Sem vínculo, ficam inativas</li>
+                                <li><strong>Verificação:</strong> Liga ao Moodle as contas que já existiam e mostra as que não têm correspondente, sem bloqueá-las</li>
                             </ul>
                         </div>
                     </div>
@@ -4657,9 +4490,9 @@ class QL_Admin {
                 var $results = $('#ql-user-sync-results');
                 var $message = $('.ql-sync-message', $results);
                 
-                $button.prop('disabled', true).text('⏳ Sincronizando...');
+                $button.prop('disabled', true).text('⏳ Verificando...');
                 $results.removeClass('success error').show();
-                $message.html('Sincronizando usuários entre sistemas...');
+                $message.html('Comparando as contas com o Moodle...');
                 
                 $.post(ajaxurl, {
                     action: 'ql_sync_all_users',
@@ -4668,14 +4501,11 @@ class QL_Admin {
                     if (response.success) {
                         $results.addClass('success');
                         var data = response.data;
-                        $message.html('<strong>✅ Sincronização completa!</strong><br>' +
-                            'Sucessos: ' + data.success + ' | Erros: ' + data.errors + '<br>' +
-                            'Total processado: ' + data.details.length + ' usuários');
-                        
-                        // Atualizar contadores na página
-                        setTimeout(function() {
-                            location.reload();
-                        }, 3000);
+                        $message.html('<strong>✅ Verificação completa!</strong><br>' +
+                            'Contas: ' + data.total + ' | Vinculadas: ' + data.linked + ' | Inativas: ' + data.inactive);
+                        if (data.unmatched.length) {
+                            $message.append('<br>Ativas sem vínculo: ', document.createTextNode(data.unmatched.join(', ')));
+                        }
                     } else {
                         $results.addClass('error');
                         $message.html('<strong>❌ Erro:</strong> ' + response.data);
@@ -4684,7 +4514,7 @@ class QL_Admin {
                     $results.addClass('error');
                     $message.html('<strong>❌ Erro:</strong> Falha na comunicação com o servidor');
                 }).always(function() {
-                    $button.prop('disabled', false).text('🔄 Sincronizar Todos os Usuários');
+                    $button.prop('disabled', false).text('🔄 Verificar Contas no Moodle');
                 });
             });
         });
@@ -4928,6 +4758,26 @@ class QL_Admin {
                         </td>
                     </tr>
                     
+                    <?php
+                    $fund_id = $this->get_project_fund_id($project_id);
+                    if ($fund_id): ?>
+                        <tr>
+                            <th scope="row"><label for="ql-revenue-limit"><?php _e('Limite para doações anônimas (R$)', 'quilombo-lab'); ?></label></th>
+                            <td>
+                                <?php if (!GC_Permissao::limite_unico()): ?>
+                                    <input type="number" id="ql-revenue-limit" name="revenue_limit" min="0" step="0.01" style="width: 10em;"
+                                           value="<?php echo esc_attr(GC_Permissao::limite_do_projeto($fund_id)); ?>"
+                                           placeholder="<?php echo esc_attr(number_format(GC_Permissao::limite_geral(), 2, ',', '.')); ?>" />
+                                <?php endif; ?>
+                                <p class="description"><strong><?php echo esc_html(GC_Permissao::descricao_do_limite($fund_id)); ?></strong></p>
+                                <p class="description">
+                                    <?php echo esc_html(GC_Permissao::ajuda_do_limite()); ?>
+                                    <a href="<?php echo esc_url(admin_url('admin.php?page=gc-configuracoes-plugin')); ?>"><?php _e('Configurações da Gestão Coletiva', 'quilombo-lab'); ?></a>
+                                </p>
+                            </td>
+                        </tr>
+                    <?php endif; ?>
+                    
                     <?php if ($is_moodle_project): ?>
                         <tr>
                             <th scope="row"><?php _e('Trilha Moodle', 'quilombo-lab'); ?></th>
@@ -5011,6 +4861,22 @@ class QL_Admin {
     }
     
     /**
+     * Fundo do projeto na Gestão Coletiva, ou 0
+     */
+    private function get_project_fund_id($project_id) {
+        global $wpdb;
+        
+        if (!method_exists('GC_Permissao', 'descricao_do_limite')) {
+            return 0;
+        }
+        $fund_id = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}gc_projetos WHERE ql_project_id = %d",
+            $project_id
+        ));
+        return $fund_id ?: (int) QL_GC_Integration::get_instance()->sync_fund($project_id);
+    }
+    
+    /**
      * Atualizar dados de um projeto
      */
     private function update_project($project_id, $data) {
@@ -5023,6 +4889,14 @@ class QL_Admin {
         
         if (!$project) {
             wp_die(__('Projeto não encontrado.', 'quilombo-lab'));
+        }
+        
+        $fund_id = $this->get_project_fund_id($project_id);
+        if ($fund_id && isset($data['revenue_limit']) && !GC_Permissao::limite_unico()) {
+            $saved = GC_Permissao::definir_limite_do_projeto($fund_id, wp_unslash($data['revenue_limit']));
+            if (is_wp_error($saved)) {
+                wp_die(esc_html($saved->get_error_message()), '', ['response' => 400, 'back_link' => true]);
+            }
         }
         
         $is_moodle_project = !empty($project->moodle_course_id);

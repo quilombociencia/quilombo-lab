@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Classe para sistema de permissões unificado entre WordPress, Moodle, Kanboard e Gestão Coletiva
+ * Classe para sistema de permissões unificado entre WordPress, Moodle e Gestão Coletiva
  */
 class QL_Unified_Permissions {
     
@@ -27,11 +27,6 @@ class QL_Unified_Permissions {
             'teacher' => 'coordinator',
             'student' => 'member',
             'guest' => 'viewer'
-        ],
-        'kanboard' => [
-            'app-admin' => 'admin',
-            'app-manager' => 'manager',
-            'app-user' => 'member'
         ],
         'gc' => [
             'administrador' => 'admin',
@@ -94,7 +89,9 @@ class QL_Unified_Permissions {
         add_action('init', [$this, 'init']);
         add_action('ql_install_tables', [$this, 'ensure_permissions_table']);
         add_action('wp_login', [$this, 'sync_user_permissions'], 10, 2);
-        add_action('set_user_role', [$this, 'on_user_role_changed'], 10, 3);
+        add_action('set_user_role', [$this, 'on_user_role_changed']);
+        add_action('add_user_role', [$this, 'on_user_role_changed']);
+        add_action('remove_user_role', [$this, 'on_user_role_changed']);
         
         // Hooks para verificação de permissões
         add_filter('user_has_cap', [$this, 'check_unified_capabilities'], 10, 4);
@@ -144,6 +141,9 @@ class QL_Unified_Permissions {
         
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
         dbDelta($sql);
+        
+        // O Kanboard saiu do ecossistema: o que ele concedeu não vale mais
+        $wpdb->delete($table_name, ['system' => 'kanboard']);
     }
     
     /**
@@ -199,10 +199,6 @@ class QL_Unified_Permissions {
             $this->sync_moodle_permissions($user, $mapping->moodle_user_id);
         }
         
-        if ($mapping->kanboard_user_id) {
-            $this->sync_kanboard_permissions($user, $mapping->kanboard_user_id);
-        }
-        
         // Sempre sincronizar GC (mesmo banco)
         $this->sync_gc_permissions($user);
     }
@@ -211,19 +207,24 @@ class QL_Unified_Permissions {
      * Sincronizar permissões do WordPress
      */
     private function sync_wordpress_permissions($user) {
-        $wp_roles = $user->roles;
+        // Há um só registro global por pessoa: guardar o papel mais alto
+        $hierarchy = array_keys(self::UNIFIED_PERMISSIONS);
+        $highest = ['subscriber', 'viewer'];
         
-        foreach ($wp_roles as $wp_role) {
-            $unified_role = $this->map_role_to_unified('wordpress', $wp_role);
-            
-            $this->save_user_permission($user->ID, [
-                'system' => 'wordpress',
-                'role' => $wp_role,
-                'unified_role' => $unified_role,
-                'permissions' => json_encode(self::UNIFIED_PERMISSIONS[$unified_role] ?? []),
-                'context' => 'global'
-            ]);
+        foreach ($user->roles as $wp_role) {
+            $unified_role = $this->map_role_to_unified('wordpress', QL_Moodle_Roles::to_wp_role($wp_role));
+            if (array_search($unified_role, $hierarchy, true) < array_search($highest[1], $hierarchy, true)) {
+                $highest = [$wp_role, $unified_role];
+            }
         }
+        
+        $this->save_user_permission($user->ID, [
+            'system' => 'wordpress',
+            'role' => $highest[0],
+            'unified_role' => $highest[1],
+            'permissions' => json_encode(self::UNIFIED_PERMISSIONS[$highest[1]]),
+            'context' => 'global'
+        ]);
     }
     
     /**
@@ -261,58 +262,6 @@ class QL_Unified_Permissions {
             
         } catch (Exception $e) {
             error_log("Moodle Permissions Sync Error: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Sincronizar permissões do Kanboard
-     */
-    private function sync_kanboard_permissions($user, $kanboard_user_id) {
-        try {
-            $kanboard_db = $this->get_kanboard_connection();
-            
-            // Buscar role global do usuário
-            $stmt = $kanboard_db->prepare("SELECT role FROM users WHERE id = ?");
-            $stmt->execute([$kanboard_user_id]);
-            $global_role = $stmt->fetchColumn();
-            
-            if ($global_role) {
-                $unified_role = $this->map_role_to_unified('kanboard', $global_role);
-                
-                $this->save_user_permission($user->ID, [
-                    'system' => 'kanboard',
-                    'role' => $global_role,
-                    'unified_role' => $unified_role,
-                    'permissions' => json_encode(self::UNIFIED_PERMISSIONS[$unified_role] ?? []),
-                    'context' => 'global'
-                ]);
-            }
-            
-            // Buscar permissões específicas de projetos
-            $stmt = $kanboard_db->prepare("
-                SELECT p.id as project_id, p.name, phu.role
-                FROM project_has_users phu
-                JOIN projects p ON phu.project_id = p.id
-                WHERE phu.user_id = ? AND p.is_active = 1
-            ");
-            $stmt->execute([$kanboard_user_id]);
-            $project_roles = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            
-            foreach ($project_roles as $project_role) {
-                $unified_role = $this->map_role_to_unified('kanboard', $project_role['role']);
-                
-                $this->save_user_permission($user->ID, [
-                    'system' => 'kanboard',
-                    'role' => $project_role['role'],
-                    'unified_role' => $unified_role,
-                    'permissions' => json_encode(self::UNIFIED_PERMISSIONS[$unified_role] ?? []),
-                    'context' => 'project',
-                    'project_id' => $project_role['project_id']
-                ]);
-            }
-            
-        } catch (Exception $e) {
-            error_log("Kanboard Permissions Sync Error: " . $e->getMessage());
         }
     }
     
@@ -493,7 +442,7 @@ class QL_Unified_Permissions {
     /**
      * Quando role do usuário é alterado
      */
-    public function on_user_role_changed($user_id, $role, $old_roles) {
+    public function on_user_role_changed($user_id) {
         $user = get_user_by('id', $user_id);
         if ($user) {
             $this->sync_wordpress_permissions($user);
@@ -505,17 +454,6 @@ class QL_Unified_Permissions {
      */
     private function get_moodle_connection() {
         $database_name = QL_Config::get_moodle_database_name();
-        $dsn = QL_Config::get_external_db_dsn($database_name);
-        $credentials = QL_Config::get_external_db_credentials();
-        
-        return new PDO($dsn, $credentials['username'], $credentials['password'], $credentials['options']);
-    }
-    
-    /**
-     * Obter conexão com Kanboard
-     */
-    private function get_kanboard_connection() {
-        $database_name = QL_Config::get_kanboard_database_name();
         $dsn = QL_Config::get_external_db_dsn($database_name);
         $credentials = QL_Config::get_external_db_credentials();
         

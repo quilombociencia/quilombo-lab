@@ -81,7 +81,7 @@ $all_users = get_users();
                         Para atribuir papéis organizativos:
                     </p>
                     <ol>
-                        <li><strong>Acesse o curso/trilha no Moodle</strong></li>
+                        <li><strong>No Moodle, abra a trilha</strong> (papéis do projeto; na página inicial, os do Projeto do Coletivo) <strong>ou a Administração do site, em Atribuir papéis globais</strong> (papéis do WordPress, que valem também no Projeto do Coletivo)</li>
                         <li><strong>Atribua o papel desejado ao usuário</strong> (Ex: Guia, Orientação, etc.)</li>
                         <li><strong>O sistema QL sincronizará automaticamente</strong> os papéis do Moodle</li>
                     </ol>
@@ -90,7 +90,7 @@ $all_users = get_users();
                 <?php if (current_user_can('manage_options')): ?>
                     <div class="ql-admin-only-assignment">
                         <h3>Atribuição Manual (Apenas Administradores)</h3>
-                        <p>Como administrador, você pode atribuir papéis globais diretamente no sistema QL.</p>
+                        <p>Como administrador, você pode atribuir papéis globais aqui. Eles são gravados no Moodle e só valem se ele aceitar.</p>
                         
                         <button type="button" id="ql-show-manual-assignment" class="button button-secondary">
                             Mostrar Formulário Manual
@@ -131,8 +131,8 @@ $all_users = get_users();
                                                 <?php endforeach; ?>
                                             </select>
                                             <p class="description">
-                                                <strong>Atenção:</strong> Este formulário atribui apenas papéis <em>globais</em>. 
-                                                Para papéis específicos de projetos/trilhas, use o Moodle.
+                                                <strong>Atenção:</strong> Este formulário atribui apenas papéis <em>globais</em>, que valem no site e também no Projeto do Coletivo. 
+                                                Para os papéis de um projeto, use Pessoas e papéis.
                                             </p>
                                         </td>
                                     </tr>

@@ -441,21 +441,11 @@ class QL_Settings {
                     </tr>
                     
                     <tr>
-                        <th scope="row"><?php _e('Habilitar Integração GC', 'quilombo-lab'); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="gc_integration_enabled" value="1" <?php checked($settings['gc_integration_enabled'], 1); ?> />
-                                <?php _e('Integrar com Plugin Gestão Coletiva', 'quilombo-lab'); ?>
-                            </label>
-                        </td>
-                    </tr>
-                    
-                    <tr>
                         <th scope="row"><?php _e('Auto-criar Lançamentos', 'quilombo-lab'); ?></th>
                         <td>
                             <label>
                                 <input type="checkbox" name="auto_create_gc_expenses" value="1" <?php checked($settings['auto_create_gc_expenses'], 1); ?> />
-                                <?php _e('Criar automaticamente lançamentos financeiros para custos de tarefas', 'quilombo-lab'); ?>
+                                <?php _e('Lançar como despesa prevista o custo das tarefas concluídas. Só lança quem tem papel de Orientação, Documentação ou Gestão no projeto, e outra pessoa efetiva', 'quilombo-lab'); ?>
                             </label>
                         </td>
                     </tr>
@@ -806,7 +796,6 @@ class QL_Settings {
             'moodle_token' => '',
             'moodle_default_course_id' => 1,
             'moodle_database_name' => 'moodle_escola',
-            'gc_integration_enabled' => false,
             'auto_create_gc_expenses' => false
         ];
         
@@ -882,7 +871,6 @@ class QL_Settings {
             'moodle_token' => sanitize_text_field($_POST['moodle_token']),
             'moodle_default_course_id' => intval($_POST['moodle_default_course_id']),
             'moodle_database_name' => sanitize_text_field($_POST['moodle_database_name']),
-            'gc_integration_enabled' => isset($_POST['gc_integration_enabled']),
             'auto_create_gc_expenses' => isset($_POST['auto_create_gc_expenses'])
         ];
         
@@ -951,10 +939,11 @@ class QL_Settings {
         echo '</div>';
         
         // Status GC
-        $gc_status = $integration['gc_integration_enabled'] ? '✅' : '⚠️';
+        $gc_active = class_exists('GestaoColetiva');
+        $gc_status = $gc_active ? '✅' : '⚠️';
         echo '<div class="ql-status-item" style="padding: 10px; background: white; border-radius: 4px; text-align: center;">';
         echo '<strong>' . $gc_status . ' Gestão Coletiva</strong><br>';
-        echo $integration['gc_integration_enabled'] ? 'Integração ativa' : 'Desabilitado';
+        echo $gc_active ? 'Integração ativa' : 'Plugin inativo';
         echo '</div>';
         
         // Status Uploads
