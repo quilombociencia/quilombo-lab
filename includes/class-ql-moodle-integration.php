@@ -49,6 +49,10 @@ class QL_Moodle_Integration {
         // Cron job para sincronização automática
         add_action('ql_moodle_sync', [$this, 'scheduled_sync']);
         
+        // Grupos das trilhas viram círculos dos projetos: verificação frequente e leve
+        add_filter('cron_schedules', [$this, 'add_cron_schedules']);
+        add_action('ql_moodle_groups_sync', [$this, 'sync_instances_from_moodle']);
+        
         // Hook para sincronização automática de instâncias quando configurações são atualizadas
         add_action('ql_moodle_settings_updated', [$this, 'sync_instances_from_moodle']);
         
@@ -76,6 +80,10 @@ class QL_Moodle_Integration {
             wp_schedule_event(time(), 'daily', 'ql_moodle_sync');
         }
         
+        if (!wp_next_scheduled('ql_moodle_groups_sync')) {
+            wp_schedule_event(time(), 'ql_quinze_minutos', 'ql_moodle_groups_sync');
+        }
+        
         // Detectar papéis no Moodle se ainda não foi feito
         // No máximo uma tentativa por dia, e nunca na carga de uma página pública
         if ((is_admin() || wp_doing_cron()) && empty(get_option('ql_moodle_roles_config', [])) && !get_transient('ql_moodle_roles_checked')) {
@@ -85,6 +93,14 @@ class QL_Moodle_Integration {
         
         // Adicionar menu admin se necessário
         add_action('admin_menu', [$this, 'add_admin_menu'], 20);
+    }
+    
+    public function add_cron_schedules($schedules) {
+        $schedules['ql_quinze_minutos'] = [
+            'interval' => 15 * MINUTE_IN_SECONDS,
+            'display' => 'A cada 15 minutos'
+        ];
+        return $schedules;
     }
     
     /**
@@ -1385,69 +1401,21 @@ class QL_Moodle_Integration {
     }
 
     /**
-     * Buscar membros de um grupo específico
+     * Buscar os participantes de um grupo (id, nome, e-mail).
+     * Lança exceção em caso de falha: quem chama não pode confundir erro com grupo vazio.
      */
-    public function get_group_members($group_id) {
-        if (!$this->is_moodle_configured()) {
-            throw new Exception('Moodle não configurado');
+    public function get_group_users($course_id, $group_id) {
+        $users = $this->call_moodle_api('core_enrol_get_enrolled_users', [
+            'courseid' => (int) $course_id,
+            'options[0][name]' => 'groupid',
+            'options[0][value]' => (int) $group_id
+        ]);
+        
+        if (!is_array($users)) {
+            throw new Exception('Resposta inválida ao buscar participantes do grupo ' . $group_id);
         }
-
-        try {
-            $params = [
-                'wsfunction' => 'core_group_get_group_members',
-                'groupids[0]' => $group_id,
-                'moodlewsrestformat' => 'json',
-                'wstoken' => $this->moodle_token
-            ];
-
-            $response = $this->make_request($params);
-
-            // A resposta é um array de grupos com seus membros
-            if (!empty($response) && is_array($response)) {
-                foreach ($response as $group_data) {
-                    if (isset($group_data['groupid']) && $group_data['groupid'] == $group_id) {
-                        return $group_data['userids'] ?? [];
-                    }
-                }
-            }
-
-            return [];
-
-        } catch (Exception $e) {
-            error_log('QL Moodle: Erro ao buscar membros do grupo ' . $group_id . ': ' . $e->getMessage());
-            return [];
-        }
-    }
-
-    /**
-     * Buscar detalhes de usuários do Moodle por IDs
-     */
-    public function get_users_by_ids($user_ids) {
-        if (!$this->is_moodle_configured() || empty($user_ids)) {
-            return [];
-        }
-
-        try {
-            $params = [
-                'wsfunction' => 'core_user_get_users_by_field',
-                'field' => 'id',
-                'moodlewsrestformat' => 'json',
-                'wstoken' => $this->moodle_token
-            ];
-
-            // Adicionar IDs de usuários
-            foreach ($user_ids as $index => $user_id) {
-                $params["values[$index]"] = $user_id;
-            }
-
-            $response = $this->make_request($params);
-
-            return is_array($response) ? $response : [];
-
-        } catch (Exception $e) {
-            error_log('QL Moodle: Erro ao buscar usuários: ' . $e->getMessage());
-            return [];
-        }
+        
+        return $users;
     }
 
     /**
@@ -3014,12 +2982,24 @@ class QL_Moodle_Integration {
             
             if (is_wp_error($result)) {
                 error_log('QL Moodle: Erro ao sincronizar instâncias: ' . $result->get_error_message());
-            } else {
+                return;
+            }
+            
+            if ($result['created'] || $result['members_added'] || $result['members_removed']) {
                 error_log(sprintf(
-                    'QL Moodle: Sincronização de instâncias concluída - %d círculos, %d núcleos',
-                    $result['circles'],
-                    $result['nuclei']
+                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d membros adicionados, %d removidos',
+                    $result['created'],
+                    $result['members_added'],
+                    $result['members_removed']
                 ));
+            }
+            
+            // A rotina roda a cada 15 minutos: registrar os problemas só quando mudarem
+            if ($result['errors'] !== get_option('ql_moodle_groups_errors', [])) {
+                update_option('ql_moodle_groups_errors', $result['errors'], false);
+                foreach ($result['errors'] as $error) {
+                    error_log('QL Moodle: ' . $error);
+                }
             }
             
         } catch (Exception $e) {
