@@ -5,6 +5,26 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [Não lançado]
+
+### Adicionado
+- Menu único **Organização** para a suíte: Laboratório, Gestão Coletiva e Envolvimento. As telas de cada plugin ficam em abas no alto da página, com os mesmos endereços e permissões. Sem o Laboratório ativo, os outros dois voltam a ter menus próprios
+- O Painel da Organização é o primeiro item do menu e tem atalhos para os três plugins
+- A janela "Gerenciar papéis" funciona: papéis globais e de cada projeto, com prazo, inclusão e retirada
+- Filtro "Meus projetos" na lista de projetos do administrador
+
+### Alterado
+- A gestão de papéis fica só em Organização, nas abas "Por pessoa" e "Por projeto". O endereço antigo do Laboratório redireciona para lá
+- Com o envio ao Moodle desligado, os papéis vindos do Moodle e os papéis globais aparecem travados. Antes, um papel retirado no WordPress voltava na sincronização seguinte
+
+### Corrigido
+- O Painel e "meus projetos" contavam só os projetos de que a pessoa era dona. Agora mostram todos de que ela participa, com os papéis
+- A lista de projetos do administrador parava em 20
+- Links do painel que levavam a uma página inexistente
+
+### Segurança
+- A tela de papéis mostrava nomes e e-mails de todos a qualquer conta cadastrada. Agora só administradores veem os e-mails, e Guias veem apenas as pessoas dos próprios projetos
+
 ## [1.5.1] - 2026-12-23
 
 ### Corrigido

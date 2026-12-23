@@ -188,6 +188,7 @@ class QuilomboLaboratorio {
             // 'class-ql-sso.php' DESATIVADO: ajax_sso_login entregava sessão a visitantes sem
             // autenticação. Não reativar sem segredo compartilhado/assinatura entre os sistemas.
             'class-ql-admin.php',
+            'class-ql-suite.php',
             'class-ql-api.php',
             'class-ql-ajax.php',
             'class-ql-public.php',
@@ -270,6 +271,10 @@ class QuilomboLaboratorio {
         // Admin interface - apenas se existir
         if (is_admin() && class_exists('QL_Admin')) {
             QL_Admin::get_instance();
+        }
+        
+        if (is_admin() && class_exists('QL_Suite')) {
+            QL_Suite::get_instance();
         }
         
         // AJAX handlers - apenas se existir

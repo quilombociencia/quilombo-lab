@@ -47,11 +47,11 @@ class QL_Project {
         
         global $wpdb;
         
-        // Buscar projetos onde o usuário é membro ou owner
+        // De que a pessoa participa. Projeto vindo do Moodle tem um dono de praxe, que pode não participar dele
         $projects = $wpdb->get_results($wpdb->prepare(
             "SELECT p.* FROM {$this->table_name} p 
              LEFT JOIN {$wpdb->prefix}ql_project_members pm ON p.id = pm.project_id 
-             WHERE p.owner_id = %d OR pm.user_id = %d 
+             WHERE (pm.user_id = %d OR (p.owner_id = %d AND COALESCE(p.moodle_course_id, 0) = 0)) 
              GROUP BY p.id 
              ORDER BY p.updated_at DESC",
             $user_id, $user_id
