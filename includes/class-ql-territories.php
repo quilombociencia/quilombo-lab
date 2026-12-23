@@ -735,9 +735,9 @@ class QL_Territories {
                         // Listar instâncias disponíveis
                         $instances = $this->get_available_instances();
                         foreach ($instances as $instance) {
-                            echo '<option value="' . esc_attr($instance['id']) . '"' . 
-                                 selected($instance_id, $instance['id'], false) . '>' . 
-                                 esc_html($instance['name']) . ' (' . esc_html($instance['type']) . ')' .
+                            echo '<option value="' . esc_attr($instance->id) . '"' . 
+                                 selected($instance_id, $instance->id, false) . '>' . 
+                                 esc_html($instance->name) . ' (' . esc_html($instance->type) . ')' .
                                  '</option>';
                         }
                         ?>
@@ -823,11 +823,22 @@ class QL_Territories {
      * Enfileirar assets do mapa para frontend
      */
     public function enqueue_map_assets() {
+        $content = is_singular() ? (string) get_post()->post_content : '';
+        
         // Carregar em territórios, admin do QL e páginas com shortcodes
         if (is_singular('ql_territory') || is_post_type_archive('ql_territory') || 
             (isset($_GET['page']) && strpos($_GET['page'], 'quilombo-lab') !== false) ||
-            (is_page() && has_shortcode(get_post()->post_content, 'ql_territory_map'))) {
-            
+            has_shortcode($content, 'ql_territory_map') || has_shortcode($content, 'ql_user_location_selector')) {
+            $this->load_map_assets();
+        }
+    }
+    
+    /**
+     * Carregar a biblioteca de mapas. Os shortcodes também chamam, para
+     * funcionar fora do conteúdo da página (widgets e modelos)
+     */
+    private function load_map_assets() {
+        if (!wp_script_is('ql-territories', 'enqueued')) {
             // Leaflet CSS
             wp_enqueue_style('leaflet', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', [], '1.9.4');
             
@@ -849,6 +860,7 @@ class QL_Territories {
             wp_localize_script('ql-territories', 'ql_territories', [
                 'ajax_url' => admin_url('admin-ajax.php'),
                 'nonce' => wp_create_nonce('ql_territories_nonce'),
+                'logged_in' => is_user_logged_in() ? '1' : '', // chega ao JavaScript como texto
                 'strings' => [
                     'loading' => __('Carregando...', 'quilombo-lab'),
                     'error' => __('Erro ao carregar dados.', 'quilombo-lab'),
@@ -873,7 +885,7 @@ class QL_Territories {
         // Carregar assets em todas as páginas administrativas do QL e páginas de território
         if (($post_type == 'ql_territory' && ($hook == 'post.php' || $hook == 'post-new.php')) ||
             (isset($_GET['page']) && strpos($_GET['page'], 'quilombo-lab') !== false)) {
-            $this->enqueue_map_assets();
+            $this->load_map_assets();
         }
     }
     
@@ -1096,7 +1108,7 @@ class QL_Territories {
         
         $lat = floatval($_POST['lat']);
         $lng = floatval($_POST['lng']);
-        $address = sanitize_text_field($_POST['address']);
+        $address = sanitize_text_field(wp_unslash($_POST['address'] ?? ''));
         
         if (!$lat || !$lng) {
             wp_send_json_error(__('Coordenadas inválidas', 'quilombo-lab'));
@@ -1590,29 +1602,48 @@ class QL_Territories {
             wp_send_json_error(__('ID do território inválido', 'quilombo-lab'));
         }
         
-        $territory = get_post($territory_id);
+        $data = $this->get_territory_map_data($territory_id);
         
-        if (!$territory || $territory->post_type !== 'ql_territory') {
+        if (!$data) {
             wp_send_json_error(__('Território não encontrado', 'quilombo-lab'));
         }
         
-        $lat = get_post_meta($territory_id, '_territory_lat', true);
-        $lng = get_post_meta($territory_id, '_territory_lng', true);
-        $address = get_post_meta($territory_id, '_territory_address', true);
-        $bounds = get_post_meta($territory_id, '_territory_bounds', true);
+        wp_send_json_success($data);
+    }
+    
+    /**
+     * Dados de um território para o mapa, ou null se não existir ou se
+     * a pessoa não puder vê-lo (publicação e campo Visibilidade)
+     */
+    private function get_territory_map_data($territory_id) {
+        $territory = get_post($territory_id);
         
-        $data = [
-            'id' => $territory_id,
+        if (!$territory || $territory->post_type !== 'ql_territory') {
+            return null;
+        }
+        
+        if (!current_user_can('edit_post', $territory->ID)) {
+            $visibility = get_post_meta($territory->ID, '_territory_visibility', true) ?: 'public';
+            
+            if ($territory->post_status !== 'publish' || $visibility === 'private' ||
+                ($visibility === 'members' && !is_user_logged_in())) {
+                return null;
+            }
+        }
+        
+        $lat = get_post_meta($territory->ID, '_territory_lat', true);
+        $lng = get_post_meta($territory->ID, '_territory_lng', true);
+        
+        return [
+            'id' => $territory->ID,
             'name' => $territory->post_title,
             'lat' => $lat ? floatval($lat) : null,
             'lng' => $lng ? floatval($lng) : null,
-            'address' => $address,
-            'bounds' => $bounds,
-            'url' => get_permalink($territory_id),
+            'address' => get_post_meta($territory->ID, '_territory_address', true),
+            'bounds' => get_post_meta($territory->ID, '_territory_bounds', true),
+            'url' => get_permalink($territory->ID),
             'color' => '#3498db' // Cor padrão, pode ser customizada
         ];
-        
-        wp_send_json_success($data);
     }
     
     /**
@@ -1626,45 +1657,18 @@ class QL_Territories {
             'user_location' => 'false'
         ], $atts);
         
-        $map_id = 'ql-map-' . uniqid();
+        $this->load_map_assets();
         
-        ob_start();
-        ?>
-        <div id="<?php echo esc_attr($map_id); ?>" style="height: <?php echo esc_attr($atts['height']); ?>; width: 100%;"></div>
+        $territory = $atts['territory_id'] ? $this->get_territory_map_data(intval($atts['territory_id'])) : null;
         
-        <script>
-        jQuery(document).ready(function($) {
-            var map = L.map('<?php echo $map_id; ?>').setView([-15.7942287, -47.8821945], 4);
-            
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '© OpenStreetMap contributors'
-            }).addTo(map);
-            
-            <?php if ($atts['territory_id']): ?>
-                // Carregar território específico
-                var territoryId = <?php echo intval($atts['territory_id']); ?>;
-                // Implementar carregamento de território
-            <?php endif; ?>
-            
-            <?php if ($atts['user_location'] === 'true'): ?>
-                // Mostrar localização do usuário
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition(function(position) {
-                        var lat = position.coords.latitude;
-                        var lng = position.coords.longitude;
-                        
-                        map.setView([lat, lng], 15);
-                        L.marker([lat, lng])
-                            .addTo(map)
-                            .bindPopup('<?php _e('Sua localização', 'quilombo-lab'); ?>');
-                    });
-                }
-            <?php endif; ?>
-        });
-        </script>
-        <?php
-        
-        return ob_get_clean();
+        // O mapa é criado por assets/js/territories.js
+        return sprintf(
+            '<div id="%s" class="ql-territory-map" data-ql-map="1"%s%s style="height: %s; width: 100%%;"></div>',
+            esc_attr(wp_unique_id('ql-map-')),
+            $territory ? ' data-territory="' . esc_attr(wp_json_encode($territory)) . '"' : '',
+            $atts['user_location'] === 'true' ? ' data-user-location="true"' : '',
+            esc_attr($atts['height'])
+        );
     }
     
     /**
@@ -1680,6 +1684,8 @@ class QL_Territories {
         if (!is_user_logged_in()) {
             return '<p>' . __('Você precisa estar logado para definir sua localização.', 'quilombo-lab') . '</p>';
         }
+
+        $this->load_map_assets();
 
         $user_id = get_current_user_id();
         $user_lat = get_user_meta($user_id, 'user_lat', true);
