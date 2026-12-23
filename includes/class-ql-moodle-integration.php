@@ -4733,7 +4733,14 @@ class QL_Moodle_Integration {
      */
     private function is_image_url($url) {
         $extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-        $path = parse_url($url, PHP_URL_PATH);
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        
+        // Moodle com slasharguments desligado: pluginfile.php?file=/18/course/overviewfiles/0/imagem.png
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        if (!empty($query['file']) && is_string($query['file'])) {
+            $path = $query['file'];
+        }
+        
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         return in_array($extension, $extensions);
     }
