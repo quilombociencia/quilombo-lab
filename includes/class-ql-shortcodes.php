@@ -112,7 +112,8 @@ class QL_Shortcodes {
             'id' => 0,
             'slug' => '',
             'mostrar_board' => 'sim',
-            'mostrar_timeline' => 'sim'
+            'mostrar_timeline' => 'sim',
+            'mostrar_gestao' => 'sim'
         ], $atts);
 
         $project = null;
@@ -165,6 +166,10 @@ class QL_Shortcodes {
                     <?php echo $this->render_project_board($project->id); ?>
                 </div>
             <?php endif; ?>
+
+            <?php echo QL_Project_Roles::get_instance()->render_public_section($project->id); ?>
+            <?php echo QL_Project_Authors::get_instance()->render_public_section($project->id); ?>
+            <?php echo $atts['mostrar_gestao'] === 'sim' ? QL_GC_Integration::get_instance()->render_public_section($project->id) : ''; ?>
 
             <?php if ($atts['mostrar_timeline'] === 'sim'): ?>
                 <div class="ql-projeto-timeline">

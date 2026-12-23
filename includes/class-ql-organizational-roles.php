@@ -21,6 +21,9 @@ if (!defined('ABSPATH')) {
 
 class QL_Organizational_Roles {
     
+    /** As mudanças em andamento vêm do Moodle: não devolvê-las a ele */
+    private $copying_from_moodle = false;
+    
     private static $instance = null;
     
     /**
@@ -181,6 +184,9 @@ class QL_Organizational_Roles {
         // Hooks de usuário
         add_action('user_register', [$this, 'on_user_register']);
         add_action('profile_update', [$this, 'sync_user_capabilities']);
+        
+        // Antes de sincronizar com o Moodle
+        add_action('ql_moodle_groups_sync', [$this, 'expire_roles'], 3);
     }
     
     /**
@@ -259,6 +265,76 @@ class QL_Organizational_Roles {
     }
     
     /**
+     * Contexto como está gravado. Papel global é cópia da atribuição global do Moodle; o de um projeto, inclusive o do
+     * coletivo, é o da trilha dele.
+     */
+    public static function normalize_context($context_type, $context_id) {
+        return $context_type === 'global' ? ['global', null] : [$context_type, $context_id === null ? null : (int) $context_id];
+    }
+    
+    /**
+     * Papel global dado ou retirado no WordPress: vale só se o Moodle aceitar. Participante não é atribuído.
+     */
+    private function apply_in_moodle($user_id, $role_key, $context_type, $give) {
+        if ($context_type !== 'global' || $role_key === 'participante' || $this->copying_from_moodle) {
+            return true;
+        }
+        $result = QL_Moodle_Push::get_instance()->change_global_role($user_id, $role_key, $give);
+        if (is_wp_error($result)) {
+            set_transient('ql_global_role_error_' . get_current_user_id(), $result->get_error_message(), MINUTE_IN_SECONDS);
+        }
+        return $result;
+    }
+    
+    /**
+     * Deixar os papéis globais iguais às atribuições do Moodle inteiro.
+     *
+     * $in_moodle: [ID do usuário WordPress => [papel => dados do papel no Moodle]], com todas as pessoas que têm papel.
+     */
+    public function copy_global_roles($in_moodle) {
+        global $wpdb;
+        
+        $result = ['imported' => 0, 'removed' => 0];
+        $active = [];
+        foreach ($wpdb->get_results(
+            "SELECT user_id, role_key FROM {$wpdb->prefix}ql_user_organizational_roles
+             WHERE context_type = 'global' AND role_key <> 'participante' AND is_active = 1"
+        ) as $row) {
+            $active[(int) $row->user_id][$row->role_key] = true;
+        }
+        
+        $this->copying_from_moodle = true;
+        try {
+            foreach ($in_moodle as $user_id => $roles) {
+                foreach (array_diff_key($roles, $active[$user_id] ?? []) as $role_key => $info) {
+                    if (!is_wp_error($this->import_role_from_moodle($user_id, $role_key, 'global', null, $info))) {
+                        $result['imported']++;
+                    }
+                }
+            }
+            foreach ($active as $user_id => $roles) {
+                foreach (array_diff_key($roles, $in_moodle[$user_id] ?? []) as $role_key => $unused) {
+                    $this->remove_role_from_user($user_id, $role_key);
+                    $result['removed']++;
+                }
+            }
+        } finally {
+            $this->copying_from_moodle = false;
+        }
+        return $result;
+    }
+    
+    /**
+     * Condição SQL de um contexto já normalizado
+     */
+    public static function get_context_sql($context_type, $context_id) {
+        global $wpdb;
+        return $context_id === null
+            ? $wpdb->prepare('context_type = %s AND context_id IS NULL', $context_type)
+            : $wpdb->prepare('context_type = %s AND context_id = %d', $context_type, $context_id);
+    }
+    
+    /**
      * Atribuir papel organizativo a usuário
      */
     public function assign_role_to_user($user_id, $role_key, $context_type = 'global', $context_id = null) {
@@ -272,14 +348,25 @@ class QL_Organizational_Roles {
         $role_data = self::ORGANIZATIONAL_ROLES[$role_key];
         
         // Verificar permissões se necessário
-        if (isset($role_data['requires_admin_permission']) && $role_data['requires_admin_permission']) {
+        if (!$this->copying_from_moodle && !empty($role_data['requires_admin_permission'])) {
             if (!current_user_can('manage_options')) {
                 return new WP_Error('insufficient_permissions', 'Permissões insuficientes para atribuir este papel');
             }
         }
         
+        [$context_type, $context_id] = self::normalize_context($context_type, $context_id);
+        
+        $in_moodle = $this->apply_in_moodle($user_id, $role_key, $context_type, true);
+        if (is_wp_error($in_moodle)) {
+            return $in_moodle;
+        }
+        
         // Inserir/atualizar relacionamento
         $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
+        if ($context_id === null) {
+            // A chave única não considera iguais as linhas sem contexto
+            $wpdb->delete($table_name, ['user_id' => $user_id, 'role_key' => $role_key, 'context_type' => $context_type, 'context_id' => null]);
+        }
         
         $result = $wpdb->replace(
             $table_name,
@@ -299,7 +386,7 @@ class QL_Organizational_Roles {
         }
         
         // Aplicar capabilities ao usuário
-        $this->apply_role_capabilities($user_id, $role_key, true);
+        $this->sync_user_capabilities($user_id);
         
         // Disparar hook
         do_action('ql_organizational_role_assigned', $user_id, $role_key, $context_type, $context_id);
@@ -313,7 +400,12 @@ class QL_Organizational_Roles {
     public function remove_role_from_user($user_id, $role_key, $context_type = 'global', $context_id = null) {
         global $wpdb;
         
+        [$context_type, $context_id] = self::normalize_context($context_type, $context_id);
         $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
+        
+        if (is_wp_error($this->apply_in_moodle($user_id, $role_key, $context_type, false))) {
+            return false;
+        }
         
         // Marcar como inativo ao invés de deletar (auditoria)
         $result = $wpdb->update(
@@ -339,28 +431,6 @@ class QL_Organizational_Roles {
     }
     
     /**
-     * Aplicar capabilities de um papel específico
-     */
-    private function apply_role_capabilities($user_id, $role_key, $add = true) {
-        if (!isset(self::ORGANIZATIONAL_ROLES[$role_key])) {
-            return;
-        }
-        
-        $user = get_user_by('id', $user_id);
-        if (!$user) return;
-        
-        $capabilities = self::ORGANIZATIONAL_ROLES[$role_key]['capabilities'];
-        
-        foreach ($capabilities as $cap) {
-            if ($add) {
-                $user->add_cap($cap);
-            } else {
-                $user->remove_cap($cap);
-            }
-        }
-    }
-    
-    /**
      * Sincronizar capabilities de um usuário baseado em seus papéis ativos
      */
     public function sync_user_capabilities($user_id) {
@@ -369,10 +439,10 @@ class QL_Organizational_Roles {
         $user = get_user_by('id', $user_id);
         if (!$user) return;
         
-        // Buscar papéis ativos do usuário
+        // O papel em um projeto vale só nele. No site valem os papéis globais.
         $active_roles = $wpdb->get_col($wpdb->prepare(
             "SELECT DISTINCT role_key FROM {$wpdb->prefix}ql_user_organizational_roles 
-             WHERE user_id = %d AND is_active = 1",
+             WHERE user_id = %d AND is_active = 1 AND context_type = 'global'",
             $user_id
         ));
         
@@ -401,6 +471,26 @@ class QL_Organizational_Roles {
     }
     
     /**
+     * Rotina: retirar os papéis com prazo vencido e acertar as permissões no site
+     */
+    public function expire_roles() {
+        global $wpdb;
+        
+        $table = $wpdb->prefix . 'ql_user_organizational_roles';
+        foreach ($wpdb->get_results($wpdb->prepare(
+            "SELECT user_id, role_key, context_type, context_id FROM {$table} WHERE is_active = 1 AND expires_at < %s",
+            current_time('mysql')
+        )) as $row) {
+            $this->remove_role_from_user($row->user_id, $row->role_key, $row->context_type, $row->context_id);
+        }
+        
+        foreach ($wpdb->get_col("SELECT DISTINCT user_id FROM {$table}") as $user_id) {
+            $this->sync_user_capabilities($user_id);
+        }
+    }
+    
+    
+    /**
      * Hook quando usuário se registra - atribuir papel de participante
      */
     public function on_user_register($user_id) {
@@ -422,6 +512,9 @@ class QL_Organizational_Roles {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
+        if ($context_type) {
+            [$context_type, $context_id] = self::normalize_context($context_type, $context_id);
+        }
         $where_conditions = ["user_id = %d", "is_active = 1"];
         $where_values = [$user_id];
         
@@ -456,6 +549,7 @@ class QL_Organizational_Roles {
         
         $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
         
+        [$context_type, $context_id] = self::normalize_context($context_type, $context_id);
         $count = $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM $table_name 
              WHERE user_id = %d AND role_key = %s AND context_type = %s 
@@ -694,7 +788,8 @@ class QL_Organizational_Roles {
         $status = $this->get_role_integration_status($role_key);
         
         // Para papéis que devem ser gerenciados pelo Moodle, não permitir atribuição direta no QL
-        if ($status === 'moodle_sync' && $context_type === 'project') {
+        // (com o envio ligado, o papel dado aqui vai para a trilha)
+        if ($status === 'moodle_sync' && $context_type === 'project' && !QL_Moodle_Push::is_enabled()) {
             return new WP_Error('moodle_managed', 
                 "O papel '{$role_key}' é gerenciado pelo Moodle. Use a trilha do Moodle para atribuir este papel.");
         }
@@ -735,7 +830,7 @@ class QL_Organizational_Roles {
         // Para contexto de projeto, verificar se é gerenciado pelo Moodle
         $status = $this->get_role_integration_status($role_key);
         
-        return $status !== 'moodle_sync';
+        return $status !== 'moodle_sync' || QL_Moodle_Push::is_enabled();
     }
     
     /**
@@ -769,6 +864,7 @@ class QL_Organizational_Roles {
         if (!is_wp_error($result)) {
             // Adicionar metadados sobre a origem Moodle
             global $wpdb;
+            [$context_type, $context_id] = self::normalize_context($context_type, $context_id);
             $table_name = $wpdb->prefix . 'ql_user_organizational_roles';
             
             $metadata = json_encode([

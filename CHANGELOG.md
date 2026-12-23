@@ -5,6 +5,52 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-23
+
+### Adicionado
+- Seção Gestão Coletiva na página do projeto, com painel, lançamentos e livro-caixa do fundo. Só aparece com o plugin Gestão Coletiva ativo e o fundo ligado ao projeto. `mostrar_gestao="nao"` em `[ql_projeto]` a esconde
+- Papéis que o Moodle já tem com outro nome técnico são reconhecidos e não são criados de novo: `manager`, `teacher`, `operator`, `communicator` e `documenting`, quando se chamam Gestão, Orientação, Operação, Comunicação e Documentação. O Gerente comum continua de fora
+- Conta ativa do WordPress sem nome ou sobrenome é ligada ao Moodle pelo e-mail, e o que falta é copiado de lá. Em cadastro aberto ao público não
+- O formulário do projeto mostra o limite para doações anônimas e, quando o limite é por projeto, permite alterá-lo
+- Tarefas têm custo. Com a opção "Auto-criar Lançamentos", a tarefa concluída vira despesa prevista no fundo, lançada por quem tem papel para isso e efetivada por outra pessoa
+- Permissões por escopo (`QL_Scope`): os papéis do projeto decidem o que cada pessoa pode no fundo correspondente da Gestão Coletiva, sem gravar permissão na conta. Orientação, Documentação e Gestão lançam despesas e administram; Gestão efetiva. Papel global vale também no fundo do coletivo e, nos demais, por um círculo ou núcleo responsável
+- Cada projeto tem um fundo na Gestão Coletiva, criado e atualizado pelo Laboratório. Projeto em formação ou inativo deixa o fundo em rascunho
+- O sincronizador antigo que criava projetos a partir dos fundos foi desligado: duplicava os projetos
+- Quadro "Pessoas e papéis" em cada projeto, no painel e na página do projeto, com os 7 papéis do Modelo Organizativo. Os papéis se somam e podem ter prazo
+- A página inicial do Moodle (curso 1) é a trilha do Projeto do Coletivo: os papéis dados nela valem só nesse projeto e no fundo dele, nos dois sentidos, como nas outras trilhas. A atribuição global é outra coisa: determina os papéis globais do WordPress, que valem também no Projeto do Coletivo. Dar um papel global no WordPress é atribuí-lo no Moodle, e só vale se ele aceitar. Toda pessoa cadastrada é participante
+- Cada projeto com trilha tem uma categoria de posts, e quem está inscrito na trilha é autor nela: escreve, publica e edita os próprios posts só nessa categoria. A página do projeto mostra as publicações
+- Guias atribuem papéis no próprio projeto; Orientação, Documentação e Gestão exigem um administrador
+- Ao ser ativado ou atualizado, o plugin instala o complemento em um Moodle do mesmo servidor e prepara serviço, funções e token. Funciona com o Moodle configurado como `mysqli` ou `mariadb`
+- O complemento do Moodle (pasta `moodle/`) cria os papéis da lista que faltarem, sem mudar nome ou permissões dos existentes
+- Sincronização de usuários, inscrições e papéis das trilhas nos dois sentidos entre WordPress e Moodle. Se os dois lados mudarem, vale o Moodle
+- O envio ao Moodle vem desligado: a página do Moodle mostra o que seria enviado antes de ligar
+- Pessoa criada no WordPress é ligada à do Moodle com o mesmo e-mail, nome e sobrenome, ou criada lá; enquanto não houver vínculo, a conta fica inativa
+- Quem é retirado de um projeto tem a inscrição suspensa no Moodle, e quem é excluído do WordPress tem a conta suspensa: notas e histórico são mantidos
+- A lista de usuários mostra a situação de cada conta no Moodle
+- Os 7 papéis aparecem entre os papéis do WordPress: Participante com as permissões de Assinante e os demais, de Autor
+
+### Alterado
+- Papel em um projeto dá permissão só nele; no site valem os papéis globais
+- Guia corresponde a professor com edição no Moodle; professor sem edição também é reconhecido como Guia
+- No Projeto do Coletivo, a permissão vem dos papéis no projeto, e não mais da função no WordPress
+- Conta suspensa no Moodle fica inativa no WordPress
+- Papel alterado no WordPress não impede mais que a pessoa saia do projeto ao deixar a trilha
+- Papéis dados ou retirados no WordPress só vão para o Moodle com o envio ligado
+- Administradores do WordPress nunca ficam inativos nem têm os dados sincronizados
+
+### Removido
+- Tudo que criava ou alterava projetos a partir dos fundos da Gestão Coletiva, e a opção "Habilitar Integração GC", que não tinha efeito
+- Rota REST que copiava dados do fundo para o projeto (`gc-sync/project`): quem manda é o projeto
+- O Kanboard não faz mais parte do ecossistema: saem a migração, as permissões, o login e as configurações dele. As colunas `kanboard_*` deixam de ser criadas; onde já existem, ficam sem uso
+
+### Corrigido
+- O fundo de um projeto excluído continuava recebendo contribuições: agora é arquivado, com lançamentos e saldo mantidos
+- Trocar o projeto do coletivo ajusta os fundos na hora e não cria mais um fundo sem projeto. O fundo que o novo projeto do coletivo tinha é arquivado, e volta se ele deixar de ser o do coletivo
+- O Projeto do Coletivo tem uma só definição, usada em todo o plugin
+- Pessoa com mais de um papel no WordPress fica com as permissões do mais alto, e não do último
+- O plugin não grava mais direto no banco de dados do Moodle
+- Excluir um usuário retira também o vínculo com o Moodle, os papéis e as participações em projetos e círculos
+
 ## [1.4.0] - 2026-12-22
 
 ### Alterado

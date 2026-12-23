@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.4.0
+ * Version: 1.5.0
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,9 +23,9 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.4.0'); // manter igual a Version no cabeçalho
+define('QL_PLUGIN_VERSION', '1.5.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.2.0');
+define('QL_DB_VERSION', '1.2.1');
 
 /**
  * Classe principal do plugin
@@ -175,7 +175,13 @@ class QuilomboLaboratorio {
             'class-ql-calendar.php',
             'class-ql-reports.php',
             'class-ql-moodle-integration.php',
-            'class-ql-migration.php',
+            'class-ql-moodle-installer.php',
+            'class-ql-moodle-push.php',
+            'class-ql-moodle-roles.php',
+            'class-ql-moodle-profile.php',
+            'class-ql-project-roles.php',
+            'class-ql-project-authors.php',
+            'class-ql-scope.php',
             'class-ql-team-formation.php',
             'class-ql-user-sync.php',
             'class-ql-unified-permissions.php',
@@ -291,6 +297,30 @@ class QuilomboLaboratorio {
             QL_Moodle_Integration::get_instance();
         }
         
+        // Instalação do complemento no Moodle
+        if (class_exists('QL_Moodle_Installer')) {
+            QL_Moodle_Installer::get_instance();
+        }
+        
+        // Papéis do Moodle na lista do WordPress
+        if (class_exists('QL_Moodle_Roles')) {
+            QL_Moodle_Roles::get_instance();
+        }
+        if (class_exists('QL_Moodle_Profile')) {
+            QL_Moodle_Profile::get_instance();
+        }
+        if (class_exists('QL_Project_Roles')) {
+            QL_Project_Roles::get_instance();
+        }
+        if (class_exists('QL_Project_Authors')) {
+            QL_Project_Authors::get_instance();
+        }
+        
+        // Envio de alterações ao Moodle
+        if (class_exists('QL_Moodle_Push')) {
+            QL_Moodle_Push::get_instance();
+        }
+        
         // Formação de equipes - apenas se existir
         if (class_exists('QL_Team_Formation')) {
             QL_Team_Formation::get_instance();
@@ -367,10 +397,6 @@ class QuilomboLaboratorio {
         if (!wp_next_scheduled('ql_daily_cleanup')) {
             wp_schedule_event(time(), 'daily', 'ql_daily_cleanup');
         }
-        
-        // Integration hooks
-        add_action('gc_projeto_criado', [$this, 'on_gc_project_created'], 10, 2);
-        add_action('gc_projeto_atualizado', [$this, 'on_gc_project_updated'], 10, 2);
     }
     
     /**
@@ -628,33 +654,6 @@ class QuilomboLaboratorio {
     }
     
     /**
-     * Hook quando projeto GC é criado
-     */
-    public function on_gc_project_created($projeto_id, $projeto_data) {
-        // Criar estrutura do laboratório automaticamente
-        if (class_exists('QL_Project')) {
-            QL_Project::create_from_gc_project($projeto_id, $projeto_data);
-            error_log("Quilombo Laboratório: Estrutura criada para projeto GC {$projeto_id}");
-        }
-    }
-    
-    /**
-     * Hook quando projeto GC é atualizado
-     */
-    public function on_gc_project_updated($projeto_id, $projeto_data) {
-        // Sincronizar dados com estrutura do laboratório
-        if (class_exists('QL_GC_Integration')) {
-            QL_GC_Integration::get_instance()->on_gc_project_updated($projeto_id, $projeto_data);
-        }
-        
-        // Sincronizar página amigável do projeto
-        if (class_exists('QL_Trilha_Sync')) {
-            $trilha_sync = QL_Trilha_Sync::get_instance();
-            $trilha_sync->on_trilha_updated($projeto_id, $projeto_data);
-        }
-    }
-    
-    /**
      * Verificar integridade do banco
      */
     public function check_database_integrity() {
@@ -874,6 +873,9 @@ class QuilomboLaboratorio {
         
         // Agendar sincronização inicial
         update_option('ql_needs_initial_sync', true);
+        
+        // Instalar ou conferir o complemento do Moodle, em segundo plano
+        delete_option('ql_moodle_installer');
         
         // Forçar ressincronização de páginas/categorias dos projetos QL
         delete_option('ql_projects_pages_synced');

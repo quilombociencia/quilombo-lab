@@ -33,22 +33,20 @@ class QL_GC_Integration {
             return;
         }
         
-        // REMOVIDO: Hooks quando projeto GC é criado/atualizado
-        // O Laboratório é agora a fonte única de dados, não sincroniza DE GC
-        // add_action('gc_projeto_criado', [$this, 'on_gc_project_created'], 10, 2);
-        // add_action('gc_projeto_atualizado', [$this, 'on_gc_project_updated'], 10, 2);
-        // add_action('gc_projeto_arquivado', [$this, 'on_gc_project_archived'], 10, 1);
-        
-        // Hooks para lançamentos financeiros
+        // Tarefa concluída com custo vira despesa prevista; efetivada, volta como custo real
+        add_action('ql_task_created', [$this, 'maybe_create_task_expense'], 10, 1);
+        add_action('ql_task_updated', [$this, 'maybe_create_task_expense'], 10, 1);
         add_action('gc_lancamento_efetivado', [$this, 'on_gc_expense_confirmed'], 10, 2);
         
-        // API endpoints customizados
-        add_action('rest_api_init', [$this, 'register_integration_endpoints']);
-        
-        // Hooks PARA sincronizar projetos QL PARA GC (unidirecional)
-        add_action('ql_project_created', [$this, 'sync_to_gc_on_create'], 10, 2);
-        add_action('ql_project_updated', [$this, 'sync_to_gc_on_update'], 10, 2);
-        add_action('ql_project_archived', [$this, 'sync_to_gc_on_archive'], 10, 1);
+        // O projeto manda no fundo, nunca o contrário
+        add_action('ql_project_created', [$this, 'sync_fund'], 10, 1);
+        add_action('ql_project_updated', [$this, 'sync_fund'], 10, 1);
+        add_action('ql_project_archived', [$this, 'sync_fund'], 10, 1);
+        add_action('ql_project_activated', [$this, 'sync_fund'], 10, 1);
+        add_action('ql_project_deactivated', [$this, 'sync_fund'], 10, 1);
+        add_action('ql_project_deleted', [$this, 'archive_orphan_funds'], 10, 0);
+        add_action('ql_project_marked_as_coletivo', [$this, 'sync_all_funds'], 10, 0);
+        add_action('ql_moodle_groups_sync', [$this, 'sync_all_funds'], 20, 0);
     }
     
     /**
@@ -124,80 +122,12 @@ class QL_GC_Integration {
     }
     
     /**
-     * Quando projeto GC é criado
-     */
-    public function on_gc_project_created($projeto_id, $projeto_data) {
-        try {
-            // Verificar se já existe projeto do laboratório
-            $existing = $this->get_ql_project_by_gc_id($projeto_id);
-            if ($existing) {
-                error_log("Quilombo Laboratório: Projeto QL já existe para GC projeto {$projeto_id}");
-                return;
-            }
-            
-            // Criar projeto do laboratório
-            $ql_project_id = $this->create_ql_project_from_gc($projeto_id, $projeto_data);
-            
-            if ($ql_project_id) {
-                error_log("Quilombo Laboratório: Projeto {$ql_project_id} criado para GC projeto {$projeto_id}");
-                
-                // Disparar hook para outras integrações
-                do_action('ql_project_created_from_gc', $ql_project_id, $projeto_id, $projeto_data);
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao criar projeto QL: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Quando projeto GC é atualizado
-     */
-    public function on_gc_project_updated($projeto_id, $projeto_data) {
-        try {
-            $ql_project = $this->get_ql_project_by_gc_id($projeto_id);
-            
-            if ($ql_project) {
-                QL_Project::sync_from_gc_project($ql_project->id, $projeto_data);
-                error_log("Quilombo Laboratório: Projeto {$ql_project->id} sincronizado");
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao sincronizar projeto QL: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Quando projeto GC é arquivado
-     */
-    public function on_gc_project_archived($projeto_id) {
-        try {
-            $ql_project = $this->get_ql_project_by_gc_id($projeto_id);
-            
-            if ($ql_project) {
-                global $wpdb;
-                $wpdb->update(
-                    $wpdb->prefix . 'ql_projects',
-                    ['status' => 'archived'],
-                    ['id' => $ql_project->id]
-                );
-                
-                error_log("Quilombo Laboratório: Projeto {$ql_project->id} arquivado");
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao arquivar projeto QL: " . $e->getMessage());
-        }
-    }
-    
-    /**
      * Quando lançamento é efetivado (despesa confirmada)
      */
     public function on_gc_expense_confirmed($lancamento_id, $lancamento_data) {
         try {
-            // Se tem kanboard_task_id, atualizar custo real da tarefa
-            if (!empty($lancamento_data['kanboard_task_id'])) {
-                $this->update_task_actual_cost($lancamento_data['kanboard_task_id'], $lancamento_data['valor']);
+            if (($lancamento_data['tipo'] ?? '') === 'despesa') {
+                $this->update_task_actual_cost($lancamento_id, $lancamento_data['valor']);
             }
             
         } catch (Exception $e) {
@@ -206,359 +136,16 @@ class QL_GC_Integration {
     }
     
     /**
-     * Criar projeto QL a partir de projeto GC
+     * Atualizar o custo real da tarefa ligada ao lançamento
      */
-    private function create_ql_project_from_gc($gc_projeto_id, $projeto_data) {
+    private function update_task_actual_cost($lancamento_id, $cost) {
         global $wpdb;
         
-        // Determinar tipo de template baseado na trilha
-        $template_type = $this->determine_template_type($projeto_data);
-        
-        // Dados do projeto QL
-        $ql_data = [
-            'gc_projeto_id' => $gc_projeto_id,
-            'name' => $projeto_data['nome'],
-            'slug' => $projeto_data['slug'] . '-lab',
-            'description' => $projeto_data['descricao'] ?? '',
-            'status' => $this->map_gc_status_to_ql($projeto_data['status']),
-            'visibility' => $this->map_gc_visibility_to_ql($projeto_data['visibilidade']),
-            'owner_id' => $projeto_data['criador_id'],
-            'color' => $this->generate_project_color($template_type),
-            'settings' => json_encode([
-                'template_type' => $template_type,
-                'auto_sync_gc' => true,
-                'financial_integration' => true
-            ]),
-            'moodle_course_id' => $projeto_data['trilha_id'] ?? null
-        ];
-        
-        // Inserir projeto
-        $result = $wpdb->insert($wpdb->prefix . 'ql_projects', $ql_data);
-        
-        if ($result === false) {
-            throw new Exception('Erro ao inserir projeto QL no banco de dados');
-        }
-        
-        $ql_project_id = $wpdb->insert_id;
-        
-        // Criar estrutura básica (board, colunas) baseada no template
-        $this->create_project_structure($ql_project_id, $template_type);
-        
-        // Sincronizar membros se existirem
-        $this->sync_project_members($ql_project_id, $gc_projeto_id);
-        
-        return $ql_project_id;
-    }
-    
-    /**
-     * Determinar tipo de template baseado nos dados do projeto
-     */
-    private function determine_template_type($projeto_data) {
-        // Se tem trilha_id, buscar tipo da trilha
-        if (!empty($projeto_data['trilha_id']) && class_exists('GC_Trilha')) {
-            $trilha = GC_Trilha::get_by_id($projeto_data['trilha_id']);
-            if ($trilha && !empty($trilha->tipo)) {
-                return 'trilha_' . $trilha->tipo;
-            }
-        }
-        
-        // Tentar determinar pelo nome
-        $nome_lower = strtolower($projeto_data['nome']);
-        if (strpos($nome_lower, 'pesquisa') !== false) {
-            return 'trilha_pesquisa';
-        }
-        if (strpos($nome_lower, 'criação') !== false || strpos($nome_lower, 'criacao') !== false) {
-            return 'trilha_criacao';
-        }
-        
-        // Padrão
-        return 'trilha_aprendizagem';
-    }
-    
-    /**
-     * Criar estrutura do projeto baseada no template
-     */
-    private function create_project_structure($project_id, $template_type) {
-        global $wpdb;
-        
-        // Buscar template
-        $template = $wpdb->get_row($wpdb->prepare(
-            "SELECT template_data FROM {$wpdb->prefix}ql_project_templates WHERE template_type = %s AND is_active = 1 LIMIT 1",
-            $template_type
-        ));
-        
-        if (!$template) {
-            // Fallback para template básico
-            $template = $wpdb->get_row(
-                "SELECT template_data FROM {$wpdb->prefix}ql_project_templates WHERE template_type = 'trilha_aprendizagem' AND is_active = 1 LIMIT 1"
-            );
-        }
-        
-        if (!$template) {
-            error_log("Nenhum template encontrado para {$template_type}");
-            return;
-        }
-        
-        $template_data = json_decode($template->template_data, true);
-        
-        // Criar boards
-        foreach ($template_data['boards'] as $board_data) {
-            $board_id = $wpdb->insert(
-                $wpdb->prefix . 'ql_boards',
-                [
-                    'project_id' => $project_id,
-                    'name' => $board_data['name'],
-                    'board_type' => $board_data['type'],
-                    'is_default' => $board_data['is_default'] ?? false
-                ]
-            );
-            
-            if ($board_id) {
-                $board_id = $wpdb->insert_id;
-                
-                // Criar colunas
-                foreach ($template_data['columns'] as $column_data) {
-                    $wpdb->insert(
-                        $wpdb->prefix . 'ql_columns',
-                        [
-                            'board_id' => $board_id,
-                            'name' => $column_data['name'],
-                            'position' => $column_data['position'],
-                            'color' => $column_data['color']
-                        ]
-                    );
-                }
-                
-                // Criar tarefas padrão se existirem
-                if (!empty($template_data['default_tasks'])) {
-                    $this->create_default_tasks($project_id, $board_id, $template_data['default_tasks']);
-                }
-            }
-        }
-        
-        error_log("Estrutura criada para projeto {$project_id} usando template {$template_type}");
-    }
-    
-    /**
-     * Criar tarefas padrão do template
-     */
-    private function create_default_tasks($project_id, $board_id, $default_tasks) {
-        global $wpdb;
-        
-        // Buscar colunas do board
-        $columns = $wpdb->get_results($wpdb->prepare(
-            "SELECT id, position FROM {$wpdb->prefix}ql_columns WHERE board_id = %d ORDER BY position",
-            $board_id
-        ));
-        
-        if (empty($columns)) {
-            return;
-        }
-        
-        $columns_by_position = [];
-        foreach ($columns as $column) {
-            $columns_by_position[$column->position] = $column->id;
-        }
-        
-        // Criar tarefas
-        foreach ($default_tasks as $task_data) {
-            $column_id = $columns_by_position[$task_data['column']] ?? $columns[0]->id;
-            
-            $task_number = $this->generate_task_number($project_id);
-            
-            $wpdb->insert(
-                $wpdb->prefix . 'ql_tasks',
-                [
-                    'project_id' => $project_id,
-                    'board_id' => $board_id,
-                    'column_id' => $column_id,
-                    'title' => $task_data['title'],
-                    'task_number' => $task_number,
-                    'creator_id' => QL_Config::get_current_or_default_user_id(),
-                    'status' => 'open',
-                    'priority' => 'normal'
-                ]
-            );
-        }
-    }
-    
-    /**
-     * Gerar número único da tarefa
-     */
-    private function generate_task_number($project_id) {
-        global $wpdb;
-        
-        $prefix = QL_Config::get_task_number_prefix();
-        
-        // Buscar último número para este projeto
-        $last_number = $wpdb->get_var($wpdb->prepare(
-            "SELECT MAX(CAST(SUBSTRING(task_number, %d) AS UNSIGNED)) 
-             FROM {$wpdb->prefix}ql_tasks 
-             WHERE project_id = %d AND task_number LIKE %s",
-            strlen($prefix) + 2, // +1 para o hífen +1 para começar após
-            $project_id,
-            $prefix . '-%'
-        ));
-        
-        $next_number = ($last_number ?: 0) + 1;
-        
-        return sprintf('%s-%03d', $prefix, $next_number);
-    }
-    
-    /**
-     * Sincronizar membros do projeto
-     */
-    private function sync_project_members($ql_project_id, $gc_projeto_id) {
-        if (!class_exists('GC_Projeto')) {
-            return;
-        }
-        
-        $gc_members = GC_Projeto::get_members($gc_projeto_id);
-        
-        foreach ($gc_members as $member) {
-            $this->add_ql_project_member(
-                $ql_project_id,
-                $member->usuario_id,
-                $this->map_gc_role_to_ql($member->role)
-            );
-        }
-    }
-    
-    /**
-     * Adicionar membro ao projeto QL
-     */
-    private function add_ql_project_member($project_id, $user_id, $role) {
-        global $wpdb;
-        
-        $wpdb->replace(
-            $wpdb->prefix . 'ql_project_members',
-            [
-                'project_id' => $project_id,
-                'user_id' => $user_id,
-                'role' => $role
-            ]
-        );
-    }
-    
-    /**
-     * Mapear status GC para status QL
-     */
-    private function map_gc_status_to_ql($gc_status) {
-        $mapping = [
-            'ativo' => 'active',
-            'rascunho' => 'on_hold',
-            'pausado' => 'on_hold',
-            'finalizado' => 'completed',
-            'arquivado' => 'archived'
-        ];
-        
-        return $mapping[$gc_status] ?? 'active';
-    }
-    
-    /**
-     * Mapear visibilidade GC para visibilidade QL
-     */
-    private function map_gc_visibility_to_ql($gc_visibility) {
-        $mapping = [
-            'publico' => 'public',
-            'listado' => 'public',
-            'privado' => 'private'
-        ];
-        
-        return $mapping[$gc_visibility] ?? 'team';
-    }
-    
-    /**
-     * Mapear role GC para role QL
-     */
-    private function map_gc_role_to_ql($gc_role) {
-        $mapping = [
-            'visualizador' => 'viewer',
-            'colaborador' => 'member',
-            'gestor' => 'coordinator',
-            'admin' => 'manager'
-        ];
-        
-        return $mapping[$gc_role] ?? 'member';
-    }
-    
-    /**
-     * Gerar cor do projeto baseada no tipo
-     */
-    private function generate_project_color($template_type) {
-        $colors = [
-            'trilha_aprendizagem' => '#3498db',
-            'trilha_pesquisa' => '#9b59b6',
-            'trilha_criacao' => '#e67e22',
-            'custom' => '#34495e'
-        ];
-        
-        return $colors[$template_type] ?? $colors['custom'];
-    }
-    
-    /**
-     * Buscar projeto QL por ID do projeto GC
-     */
-    private function get_ql_project_by_gc_id($gc_projeto_id) {
-        global $wpdb;
-        
-        return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}ql_projects WHERE gc_projeto_id = %d",
-            $gc_projeto_id
-        ));
-    }
-    
-    /**
-     * Atualizar custo real de uma tarefa
-     */
-    private function update_task_actual_cost($kanboard_task_id, $cost) {
-        global $wpdb;
-        
-        // O kanboard_task_id agora é o ID da tarefa QL
         $wpdb->update(
             $wpdb->prefix . 'ql_tasks',
             ['actual_cost' => $cost],
-            ['id' => $kanboard_task_id]
+            ['gc_lancamento_id' => $lancamento_id]
         );
-    }
-    
-    /**
-     * Registrar endpoints de integração
-     */
-    public function register_integration_endpoints() {
-        register_rest_route('quilombo-lab/v1', '/gc-sync/project/(?P<id>\d+)', [
-            'methods' => 'POST',
-            'callback' => [$this, 'sync_project_endpoint'],
-            'permission_callback' => function() {
-                return current_user_can('manage_options');
-            }
-        ]);
-    }
-    
-    /**
-     * Endpoint para forçar sincronização de projeto
-     */
-    public function sync_project_endpoint($request) {
-        $gc_projeto_id = $request->get_param('id');
-        
-        try {
-            if (class_exists('GC_Projeto')) {
-                $projeto = GC_Projeto::get_by_id($gc_projeto_id);
-                if ($projeto) {
-                    $this->on_gc_project_updated($gc_projeto_id, (array) $projeto);
-                    
-                    return new WP_REST_Response([
-                        'success' => true,
-                        'message' => 'Projeto sincronizado com sucesso'
-                    ]);
-                }
-            }
-            
-            return new WP_Error('project_not_found', 'Projeto não encontrado', ['status' => 404]);
-            
-        } catch (Exception $e) {
-            return new WP_Error('sync_error', $e->getMessage(), ['status' => 500]);
-        }
     }
     
     /**
@@ -595,168 +182,236 @@ class QL_GC_Integration {
     }
     
     /**
-     * Obter dados financeiros do projeto via GC
+     * Garantir o fundo do projeto e copiar para ele nome, estado e visibilidade.
+     * O fundo do coletivo é o que a Gestão Coletiva já tem: só é ligado ao projeto.
      */
-    public function get_project_financial_data($gc_projeto_id) {
-        if (!class_exists('GC_Projeto')) {
-            return null;
-        }
-        
-        return GC_Projeto::get_financial_summary($gc_projeto_id);
-    }
-    
-    /**
-     * Sincronizar projeto QL para GC quando criado
-     */
-    public function sync_to_gc_on_create($ql_project_id, $project_data) {
-        try {
-            // Verificar se projeto GC já existe
-            $existing_gc = $this->get_gc_project_by_ql_id($ql_project_id);
-            if ($existing_gc) {
-                error_log("Projeto GC já existe para QL projeto {$ql_project_id}");
-                return;
-            }
-            
-            // Criar projeto GC
-            $gc_project_id = $this->create_gc_project_from_ql($ql_project_id, $project_data);
-            
-            if ($gc_project_id) {
-                // Atualizar projeto QL com referência GC
-                $this->link_projects($ql_project_id, $gc_project_id);
-                error_log("Projeto GC {$gc_project_id} criado para QL projeto {$ql_project_id}");
-                
-                // Disparar hook para outras integrações
-                do_action('ql_gc_project_synced', $ql_project_id, $gc_project_id);
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao sincronizar projeto QL para GC: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Sincronizar projeto QL para GC quando atualizado
-     */
-    public function sync_to_gc_on_update($ql_project_id, $project_data) {
-        try {
-            $gc_project = $this->get_gc_project_by_ql_id($ql_project_id);
-            
-            if ($gc_project) {
-                $this->update_gc_project_from_ql($gc_project->id, $project_data);
-                error_log("Projeto GC {$gc_project->id} atualizado do QL projeto {$ql_project_id}");
-            } else {
-                // Se não existe, criar
-                $this->sync_to_gc_on_create($ql_project_id, $project_data);
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao atualizar projeto GC: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Sincronizar arquivamento para GC
-     */
-    public function sync_to_gc_on_archive($ql_project_id) {
-        try {
-            $gc_project = $this->get_gc_project_by_ql_id($ql_project_id);
-            
-            if ($gc_project) {
-                global $wpdb;
-                $wpdb->update(
-                    $wpdb->prefix . 'gc_projetos',
-                    ['status' => 'arquivado'],
-                    ['id' => $gc_project->id]
-                );
-                
-                error_log("Projeto GC {$gc_project->id} arquivado");
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao arquivar projeto GC: " . $e->getMessage());
-        }
-    }
-    
-    /**
-     * Buscar projeto GC por ID do projeto QL
-     */
-    private function get_gc_project_by_ql_id($ql_project_id) {
+    public function sync_fund($ql_project_id) {
         global $wpdb;
         
+        $table = $wpdb->prefix . 'gc_projetos';
+        $project = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}ql_projects WHERE id = %d",
+            $ql_project_id
+        ));
+        if (!$project || !$this->can_link_funds()) {
+            return false;
+        }
+        
+        $collective_fund_id = (int) get_option('gc_projeto_padrao_id', 1);
+        $is_collective = QL_Public::is_collective_project($project->id);
+        
+        // Deixou de ser o Projeto do Coletivo: o fundo do coletivo não é mais dele
+        if (!$is_collective) {
+            $wpdb->update($table, ['ql_project_id' => null], ['id' => $collective_fund_id, 'ql_project_id' => $project->id]);
+        }
+        
+        // Fundo ligado por uma versão anterior, que só guardava a referência no projeto
+        if ($project->gc_projeto_id && (int) $project->gc_projeto_id !== $collective_fund_id && !$this->get_gc_project_by_ql_id($project->id)) {
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET ql_project_id = %d WHERE id = %d AND ql_project_id IS NULL",
+                $project->id, $project->gc_projeto_id
+            ));
+        }
+        
+        $fund = $this->get_gc_project_by_ql_id($project->id);
+        if (!$fund && !$is_collective) {
+            $fund = $this->restore_fund($project->id);
+        }
+        
+        if ($is_collective) {
+            $fund_id = $collective_fund_id;
+            if (!$fund || (int) $fund->id !== $fund_id) {
+                if ($fund) {
+                    $this->release_fund($fund);
+                }
+                if (!$wpdb->update($table, ['ql_project_id' => $project->id], ['id' => $fund_id])) {
+                    return false;
+                }
+            }
+        } else {
+            $data = [
+                'nome' => $project->name,
+                'descricao' => (string) $project->description,
+                'status' => $this->map_ql_status_to_gc($project->status),
+                'visibilidade' => $this->map_ql_visibility_to_gc($project->visibility)
+            ];
+            $now = current_time('mysql');
+            
+            if (!$fund) {
+                $created = $wpdb->insert($table, $data + [
+                    'slug' => $this->get_free_fund_slug($project->slug),
+                    'ql_project_id' => $project->id,
+                    'criador_id' => (int) $project->owner_id,
+                    'data_inicio' => current_time('Y-m-d'),
+                    'data_criacao' => $now,
+                    'data_atualizacao' => $now
+                ]);
+                if (!$created) {
+                    error_log("Quilombo Lab: fundo do projeto {$project->id} não foi criado: " . $wpdb->last_error);
+                    return false;
+                }
+                $fund_id = (int) $wpdb->insert_id;
+            } else {
+                $fund_id = (int) $fund->id;
+                if (array_diff_assoc($data, array_intersect_key((array) $fund, $data))) {
+                    $wpdb->update($table, $data + ['data_atualizacao' => $now], ['id' => $fund_id]);
+                }
+            }
+        }
+        
+        if ((int) $project->gc_projeto_id !== $fund_id) {
+            $this->link_projects($project->id, $fund_id);
+            do_action('ql_gc_project_synced', $project->id, $fund_id);
+        }
+        return $fund_id;
+    }
+    
+    /**
+     * Projetos criados antes da Gestão Coletiva, ou mudados sem aviso, também ficam em dia
+     */
+    public function sync_all_funds() {
+        global $wpdb;
+        
+        if ($this->can_link_funds()) {
+            // O coletivo primeiro: libera o fundo que ele deixa e assume o do coletivo
+            foreach ($wpdb->get_col("SELECT id FROM {$wpdb->prefix}ql_projects ORDER BY is_coletivo DESC, id") as $project_id) {
+                $this->sync_fund((int) $project_id);
+            }
+            $this->archive_orphan_funds();
+        }
+    }
+    
+    /**
+     * Fundo de projeto excluído para de receber, com lançamentos e saldo mantidos.
+     * O do coletivo só perde a ligação.
+     */
+    public function archive_orphan_funds() {
+        global $wpdb;
+        
+        if (!$this->can_link_funds()) {
+            return;
+        }
+        
+        $funds = $wpdb->get_results(
+            "SELECT f.* FROM {$wpdb->prefix}gc_projetos f
+             LEFT JOIN {$wpdb->prefix}ql_projects p ON p.id = f.ql_project_id
+             WHERE f.ql_project_id IS NOT NULL AND p.id IS NULL"
+        );
+        foreach ($funds as $fund) {
+            $this->release_fund($fund);
+        }
+    }
+    
+    /**
+     * Desligar o fundo do projeto e arquivá-lo, guardando de quem era
+     */
+    private function release_fund($fund) {
+        global $wpdb;
+        
+        $data = ['ql_project_id' => null, 'data_atualizacao' => current_time('mysql')];
+        if ((int) $fund->id !== (int) get_option('gc_projeto_padrao_id', 1)) {
+            $config = json_decode((string) $fund->configuracoes_json, true) ?: [];
+            $config['ql_projeto_anterior'] = (int) $fund->ql_project_id;
+            $data += ['status' => 'arquivado', 'configuracoes_json' => wp_json_encode($config)];
+        }
+        $wpdb->update($wpdb->prefix . 'gc_projetos', $data, ['id' => $fund->id]);
+    }
+    
+    /**
+     * Devolver ao projeto o fundo que era dele antes de ele ser o do coletivo
+     */
+    private function restore_fund($ql_project_id) {
+        global $wpdb;
+        
+        $table = $wpdb->prefix . 'gc_projetos';
+        $loose = $wpdb->get_results("SELECT id, configuracoes_json FROM {$table} WHERE ql_project_id IS NULL AND configuracoes_json LIKE '%ql_projeto_anterior%'");
+        foreach ($loose as $fund) {
+            $config = json_decode($fund->configuracoes_json, true) ?: [];
+            if ((int) ($config['ql_projeto_anterior'] ?? 0) === (int) $ql_project_id) {
+                unset($config['ql_projeto_anterior']);
+                $wpdb->update($table, [
+                    'ql_project_id' => $ql_project_id,
+                    'configuracoes_json' => $config ? wp_json_encode($config) : null
+                ], ['id' => $fund->id]);
+                return $this->get_gc_project_by_ql_id($ql_project_id);
+            }
+        }
+        return null;
+    }
+    
+    /**
+     * Seção Gestão Coletiva da página do projeto: as telas públicas do fundo, uma por aba.
+     * Só aparece com o plugin ativo, o fundo ligado ao projeto e visível para a pessoa.
+     */
+    public function render_public_section($project_id) {
+        $tabs = [
+            'painel' => [__('Painel', 'quilombo-lab'), 'gc_projeto_painel'],
+            'lancamentos' => [__('Lançamentos', 'quilombo-lab'), 'gc_projeto_lancamentos'],
+            'livro-caixa' => [__('Livro-caixa', 'quilombo-lab'), 'gc_projeto_livro_caixa']
+        ];
+        $tabs = array_filter($tabs, fn($tab) => shortcode_exists($tab[1]));
+        
+        if (!$tabs || !class_exists('GC_Permissao') || !$this->can_link_funds()) {
+            return '';
+        }
+        $fund = $this->get_gc_project_by_ql_id($project_id);
+        if (!$fund || !GC_Permissao::pode('ver', $fund->id)) {
+            return '';
+        }
+        
+        // Os formulários de período e de busca da Gestão Coletiva voltam para esta página sem a aba
+        $asked = sanitize_key($_GET['gestao'] ?? '');
+        if (!$asked && (isset($_GET['inicio']) || isset($_GET['fim']))) {
+            $asked = 'livro-caixa';
+        } elseif (!$asked && isset($_GET['numero'])) {
+            $asked = 'lancamentos';
+        }
+        $current = isset($tabs[$asked]) ? $asked : array_key_first($tabs);
+        $base = remove_query_arg(['gestao', 'inicio', 'fim', 'numero']);
+        
+        ob_start();
+        ?>
+        <section class="ql-projeto-gestao" id="gestao-coletiva">
+            <h3><?php _e('Gestão Coletiva', 'quilombo-lab'); ?></h3>
+            <nav class="ql-gestao-abas" aria-label="<?php esc_attr_e('Gestão Coletiva', 'quilombo-lab'); ?>">
+                <?php foreach ($tabs as $key => [$label]): ?>
+                    <a href="<?php echo esc_url(add_query_arg('gestao', $key, $base) . '#gestao-coletiva'); ?>" <?php echo $key === $current ? 'class="ativa" aria-current="page"' : ''; ?>><?php echo esc_html($label); ?></a>
+                <?php endforeach; ?>
+            </nav>
+            <?php echo do_shortcode(sprintf('[%s id="%d" cabecalho="nao"]', $tabs[$current][1], $fund->id)); ?>
+        </section>
+        <?php if ($asked): ?>
+        <script>document.addEventListener('DOMContentLoaded', function() { document.getElementById('gestao-coletiva').scrollIntoView(); });</script>
+        <?php endif; ?>
+        <?php
+        return ob_get_clean();
+    }
+    
+    /**
+     * As tabelas da Gestão Coletiva existem e já guardam o projeto do fundo
+     */
+    private function can_link_funds() {
+        global $wpdb;
+        return $this->verify_gc_tables()
+            && (bool) $wpdb->get_var("SHOW COLUMNS FROM {$wpdb->prefix}gc_projetos LIKE 'ql_project_id'");
+    }
+    
+    private function get_free_fund_slug($slug) {
+        global $wpdb;
+        
+        $base = substr(sanitize_title($slug), 0, 90);
+        for ($i = 1, $free = $base; $wpdb->get_var($wpdb->prepare("SELECT 1 FROM {$wpdb->prefix}gc_projetos WHERE slug = %s", $free)); ) {
+            $free = $base . '-' . ++$i;
+        }
+        return $free;
+    }
+    
+    private function get_gc_project_by_ql_id($ql_project_id) {
+        global $wpdb;
         return $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}gc_projetos WHERE ql_project_id = %d",
             $ql_project_id
         ));
-    }
-    
-    /**
-     * Criar projeto GC a partir de projeto QL
-     */
-    private function create_gc_project_from_ql($ql_project_id, $project_data) {
-        if (!class_exists('GC_Projeto')) {
-            return false;
-        }
-        
-        global $wpdb;
-        
-        // Buscar dados completos do projeto QL
-        $ql_project = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}ql_projects WHERE id = %d",
-            $ql_project_id
-        ));
-        
-        if (!$ql_project) {
-            throw new Exception("Projeto QL {$ql_project_id} não encontrado");
-        }
-        
-        $gc_data = [
-            'nome' => $ql_project->name,
-            'slug' => $ql_project->slug . '-gc',
-            'descricao' => $ql_project->description,
-            'status' => $this->map_ql_status_to_gc($ql_project->status),
-            'visibilidade' => $this->map_ql_visibility_to_gc($ql_project->visibility),
-            'objetivo_financeiro' => 0,
-            'criador_id' => $ql_project->owner_id,
-            'data_criacao' => $ql_project->created_at ?: current_time('mysql'),
-            'data_atualizacao' => current_time('mysql'),
-            'ql_project_id' => $ql_project_id // Guardar referência
-        ];
-        
-        $result = $wpdb->insert($wpdb->prefix . 'gc_projetos', $gc_data);
-        
-        if ($result === false) {
-            throw new Exception('Erro ao criar projeto GC: ' . $wpdb->last_error);
-        }
-        
-        return $wpdb->insert_id;
-    }
-    
-    /**
-     * Atualizar projeto GC a partir de projeto QL
-     */
-    private function update_gc_project_from_ql($gc_project_id, $project_data) {
-        global $wpdb;
-        
-        $update_data = [
-            'nome' => $project_data['name'],
-            'descricao' => $project_data['description'],
-            'status' => $this->map_ql_status_to_gc($project_data['status']),
-            'data_atualizacao' => current_time('mysql')
-        ];
-        
-        $result = $wpdb->update(
-            $wpdb->prefix . 'gc_projetos',
-            $update_data,
-            ['id' => $gc_project_id],
-            ['%s', '%s', '%s', '%s'],
-            ['%d']
-        );
-        
-        if ($result === false) {
-            throw new Exception('Erro ao atualizar projeto GC: ' . $wpdb->last_error);
-        }
-        
-        return true;
     }
     
     /**
@@ -771,18 +426,6 @@ class QL_GC_Integration {
             ['gc_projeto_id' => $gc_project_id],
             ['id' => $ql_project_id]
         );
-        
-        // Criar mapeamento na tabela de sincronização
-        $wpdb->replace(
-            $wpdb->prefix . 'gc_lab_sync_mappings',
-            [
-                'gc_project_id' => $gc_project_id,
-                'ql_project_id' => $ql_project_id,
-                'sync_direction' => 'lab_to_gc', // Unidirecional
-                'last_sync' => current_time('mysql'),
-                'sync_status' => 'active'
-            ]
-        );
     }
     
     /**
@@ -796,7 +439,8 @@ class QL_GC_Integration {
             'archived' => 'arquivado'
         ];
         
-        return $mapping[$ql_status] ?? 'ativo';
+        // Em formação ou inativo: o fundo só recebe contribuições com o projeto ativo
+        return $mapping[$ql_status] ?? 'rascunho';
     }
     
     /**
@@ -813,61 +457,54 @@ class QL_GC_Integration {
     }
     
     /**
-     * Criar lançamento no GC a partir de tarefa QL
+     * Com a opção ligada, tarefa concluída com custo vira despesa prevista no fundo.
+     * Valem as regras da Gestão Coletiva: lança quem tem papel, e outra pessoa efetiva.
+     * Se quem concluiu não puder lançar, a despesa nasce quando alguém que pode salvar a tarefa.
      */
-    public function create_gc_expense_from_task($task_id, $cost, $description) {
-        if (!class_exists('GC_Lancamento')) {
-            return false;
-        }
-        
+    public function maybe_create_task_expense($task_id) {
         global $wpdb;
         
-        // Buscar dados da tarefa e projeto
+        if (!class_exists('GC_Lancamento') || !QL_Config::should_auto_create_gc_expenses()) {
+            return;
+        }
+        
         $task = $wpdb->get_row($wpdb->prepare(
-            "SELECT t.*, p.gc_projeto_id 
+            "SELECT t.id, t.title, t.status, t.estimated_cost, t.gc_lancamento_id, f.id AS fund_id
              FROM {$wpdb->prefix}ql_tasks t
-             JOIN {$wpdb->prefix}ql_projects p ON t.project_id = p.id
+             JOIN {$wpdb->prefix}gc_projetos f ON f.ql_project_id = t.project_id
              WHERE t.id = %d",
             $task_id
         ));
-        
-        if (!$task) {
-            return false;
+        if (!$task || $task->estimated_cost <= 0 || !in_array($task->status, ['completed', 'closed'], true)) {
+            return;
         }
         
-        try {
-            $lancamento_data = [
-                'projeto_id' => $task->gc_projeto_id,
-                'tipo' => 'despesa',
-                'descricao_curta' => 'Tarefa: ' . $task->title,
-                'descricao_detalhada' => $description,
-                'valor' => $cost,
-                'autor_id' => $task->creator_id,
-                'kanboard_task_id' => $task_id // Referência para nossa tarefa
-            ];
-            
-            if (method_exists('GC_Lancamento', 'create')) {
-                $lancamento_id = GC_Lancamento::create($lancamento_data);
-            } else {
-                error_log("Método GC_Lancamento::create não encontrado");
-                return false;
+        // Uma despesa por tarefa, a menos que a anterior não tenha valido
+        if ($task->gc_lancamento_id) {
+            $previous = $wpdb->get_var($wpdb->prepare(
+                "SELECT estado FROM {$wpdb->prefix}gc_lancamentos WHERE id = %d",
+                $task->gc_lancamento_id
+            ));
+            if ($previous && !in_array($previous, ['cancelado', 'expirado'], true)) {
+                return;
             }
-            
-            if ($lancamento_id) {
-                // Atualizar tarefa com referência ao lançamento
-                $wpdb->update(
-                    $wpdb->prefix . 'ql_tasks',
-                    ['gc_lancamento_id' => $lancamento_id],
-                    ['id' => $task_id]
-                );
-                
-                return $lancamento_id;
-            }
-            
-        } catch (Exception $e) {
-            error_log("Erro ao criar lançamento GC: " . $e->getMessage());
         }
         
-        return false;
+        $expense_id = GC_Lancamento::criar([
+            'projeto_id' => $task->fund_id,
+            'tipo' => 'despesa',
+            'valor' => $task->estimated_cost,
+            'descricao_curta' => 'Tarefa: ' . $task->title,
+            'descricao_detalhada' => sprintf('Custo da tarefa #%d, concluída no Laboratório.', $task->id)
+        ]);
+        
+        $tasks = QL_Task::get_instance();
+        if (is_wp_error($expense_id)) {
+            $tasks->add_activity($task->id, 'gc_expense', 'Despesa não lançada: ' . $expense_id->get_error_message());
+            return;
+        }
+        
+        $wpdb->update($wpdb->prefix . 'ql_tasks', ['gc_lancamento_id' => $expense_id], ['id' => $task->id]);
+        $tasks->add_activity($task->id, 'gc_expense', 'Despesa prevista lançada na Gestão Coletiva; outra pessoa precisa efetivar', ['gc_lancamento_id' => $expense_id]);
     }
 }

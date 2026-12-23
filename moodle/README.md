@@ -1,0 +1,21 @@
+# Complemento do Quilombo Lab para o Moodle
+
+Requer Moodle 4.2 ou mais novo. O plugin do WordPress o instala sozinho quando os dois estão no mesmo servidor e o
+servidor web pode gravar na pasta `local/` do Moodle. O resultado aparece em Quilombo Lab > Moodle.
+
+O que ele faz no Moodle:
+
+- liga os serviços web e o protocolo REST;
+- acrescenta as funções necessárias ao serviço do token já usado pelo WordPress ou, se não houver, cria o serviço
+  "Quilombo Lab" e um token da administração limitado a essas funções;
+- quando pedido no WordPress, cria os papéis Orientação, Operação, Comunicação, Documentação e Gestão que faltarem.
+  Os papéis valem em cada trilha e no Moodle inteiro (papéis do coletivo). O papel Professor (Guia) passa a poder ser
+  atribuído também no Moodle inteiro; nome e permissões dos papéis existentes não mudam.
+
+## Instalação manual
+
+Funciona com `$CFG->dbtype` `mysqli` ou `mariadb`.
+
+1. Copie `local/quilombolab` para a pasta `local/` do Moodle e, com o usuário do servidor web, rode
+   `php local/quilombolab/cli/install.php`. O painel do Moodle também serve, mas recusa MariaDB configurado como `mysqli`.
+2. Crie um token para o serviço "Quilombo Lab" e informe-o no WordPress, em Quilombo Lab > Configurações.
