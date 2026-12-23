@@ -78,7 +78,7 @@ class QL_Governance_Modes {
     }
     
     private function __construct() {
-        add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_governance_table']);
         
         // AJAX handlers
         add_action('wp_ajax_ql_set_governance_mode', [$this, 'ajax_set_governance_mode']);
@@ -87,20 +87,15 @@ class QL_Governance_Modes {
         add_action('wp_ajax_ql_get_proximity_data', [$this, 'ajax_get_proximity_data']);
         
         // Hooks para mudanças de modo
-        add_action('ql_governance_mode_changed', [$this, 'on_governance_mode_changed'], 10, 3);
+        add_action('ql_governance_mode_changed', [$this, 'on_governance_mode_changed'], 10, 4);
         add_action('ql_assembly_started', [$this, 'on_assembly_started'], 10, 2);
         add_action('ql_assembly_ended', [$this, 'on_assembly_ended'], 10, 2);
-    }
-    
-    public function init() {
-        // Criar tabela para persistir estado do modo de governança
-        $this->maybe_create_governance_table();
     }
     
     /**
      * Criar tabela para estado de governança
      */
-    private function maybe_create_governance_table() {
+    public function maybe_create_governance_table() {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_governance_state';
@@ -247,7 +242,7 @@ class QL_Governance_Modes {
             return new WP_Error('not_in_assembly', 'Coletivo não está em modo assembleia');
         }
         
-        if ($current_state['active_assembly_id'] !== $assembly_id) {
+        if ((int) $current_state['active_assembly_id'] !== (int) $assembly_id) {
             return new WP_Error('wrong_assembly', 'ID da assembleia não confere');
         }
         
@@ -790,9 +785,9 @@ class QL_Governance_Modes {
             wp_die('Nonce inválido');
         }
         
-        $coletivo_id = intval($_POST['coletivo_id'] ?? 1);
+        $coletivo_id = intval($_POST['coletivo_id'] ?? 0) ?: $this->get_default_coletivo_id();
         $assembly_id = intval($_POST['assembly_id'] ?? 0);
-        $action = sanitize_text_field($_POST['action']); // 'start' or 'end'
+        $action = sanitize_key($_POST['assembly_action'] ?? ''); // 'start' ou 'end' ('action' é o nome da ação AJAX)
         
         if ($action === 'start' && $assembly_id) {
             $result = $this->start_assembly_mode($coletivo_id, $assembly_id);

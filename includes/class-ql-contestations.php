@@ -20,17 +20,13 @@ class QL_Contestations {
     }
     
     private function __construct() {
-        add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'create_tables']);
         add_action('wp_ajax_ql_create_contestation', [$this, 'ajax_create_contestation']);
         add_action('wp_ajax_ql_respond_contestation', [$this, 'ajax_respond_contestation']);
         add_action('wp_ajax_ql_vote_contestation', [$this, 'ajax_vote_contestation']);
         
         // Hook para integração com sistema GC
         add_action('ql_integrate_with_gc', [$this, 'integrate_with_gc_contestations']);
-    }
-    
-    public function init() {
-        $this->create_tables();
     }
     
     /**
@@ -159,6 +155,9 @@ class QL_Contestations {
         
         // Determinar prazos baseados na urgência
         $urgency = $data['urgency_level'] ?? 'medium';
+        if (!in_array($urgency, ['low', 'medium', 'high', 'critical'], true)) {
+            $urgency = 'medium';
+        }
         $deadlines = $this->calculate_deadlines($urgency);
         
         // Determinar instâncias e autoridades afetadas
@@ -515,6 +514,15 @@ class QL_Contestations {
             return new WP_Error('unauthorized', 'Não autorizado a votar nesta contestação');
         }
         
+        if (!in_array($vote_type, ['support_contestation', 'support_response', 'mediation_needed', 'insufficient_info'], true)) {
+            return new WP_Error('invalid_vote', 'Tipo de voto inválido');
+        }
+        
+        $contestation = $this->get_contestation($contestation_id);
+        if (!$contestation || !in_array($contestation->status, ['open', 'under_review', 'community_vote'], true)) {
+            return new WP_Error('voting_closed', 'Contestação não encontrada ou encerrada');
+        }
+        
         global $wpdb;
         $votes_table = $wpdb->prefix . 'ql_contestation_votes';
         
@@ -522,7 +530,8 @@ class QL_Contestations {
         $vote_weight = $this->calculate_vote_weight($voter_id, $contestation_id);
         
         // Determinar contexto da instância
-        $instance_context = $this->get_voter_instance_context($voter_id, $contestation_id);
+        // 0 = sem contexto. NULL não serve: a chave UNIQUE ignora NULL e permitiria votos repetidos
+        $instance_context = intval($this->get_voter_instance_context($voter_id, $contestation_id));
         
         $vote_data = [
             'contestation_id' => $contestation_id,
@@ -535,7 +544,7 @@ class QL_Contestations {
         
         // Verificar se já votou neste contexto
         $existing_vote = $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM $votes_table WHERE contestation_id = %d AND voter_id = %d AND instance_context = %d",
+            "SELECT id FROM $votes_table WHERE contestation_id = %d AND voter_id = %d AND COALESCE(instance_context, 0) = %d",
             $contestation_id, $voter_id, $instance_context
         ));
         

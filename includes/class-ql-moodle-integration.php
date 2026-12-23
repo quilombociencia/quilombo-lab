@@ -77,7 +77,9 @@ class QL_Moodle_Integration {
         }
         
         // Detectar papéis no Moodle se ainda não foi feito
-        if (empty(get_option('ql_moodle_roles_config', []))) {
+        // No máximo uma tentativa por dia, e nunca na carga de uma página pública
+        if ((is_admin() || wp_doing_cron()) && empty(get_option('ql_moodle_roles_config', [])) && !get_transient('ql_moodle_roles_checked')) {
+            set_transient('ql_moodle_roles_checked', 1, DAY_IN_SECONDS);
             $this->detect_moodle_organizational_roles();
         }
         
@@ -1456,6 +1458,10 @@ class QL_Moodle_Integration {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         try {
             $groups = $this->get_all_groups();
             wp_send_json_success(['groups' => $groups]);
@@ -1470,6 +1476,10 @@ class QL_Moodle_Integration {
     public function ajax_get_all_groupings() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         try {
@@ -2891,11 +2901,6 @@ class QL_Moodle_Integration {
             $post_data[$key] = $value;
         }
         
-        // Log da requisição (sem token por segurança)
-        $log_data = $post_data;
-        $log_data['wstoken'] = '***hidden***';
-        error_log('QL Moodle API: Chamando ' . $function . ' com dados: ' . json_encode($log_data));
-        
         $response = wp_remote_post($this->api_endpoint, [
             'body' => $post_data,
             'timeout' => 30,
@@ -2912,8 +2917,6 @@ class QL_Moodle_Integration {
         
         $http_code = wp_remote_retrieve_response_code($response);
         $body = wp_remote_retrieve_body($response);
-        
-        error_log('QL Moodle API: HTTP ' . $http_code . ' - Resposta: ' . substr($body, 0, 500));
         
         if ($http_code !== 200) {
             // Tratamento específico para erro 500
@@ -2942,11 +2945,10 @@ class QL_Moodle_Integration {
         
         if (isset($data['exception'])) {
             $error_msg = 'Erro da API Moodle: ' . $data['message'];
-            error_log('QL Moodle API: ' . $error_msg);
+            error_log('QL Moodle API: ' . $function . ' - ' . $error_msg);
             throw new Exception($error_msg);
         }
         
-        error_log('QL Moodle API: Sucesso na chamada ' . $function);
         return $data;
     }
     
@@ -3682,10 +3684,7 @@ class QL_Moodle_Integration {
     private function store_circle_group_mapping($circle_id, $course_id, $group_id) {
         global $wpdb;
         
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
-        
-        // Criar tabela se não existir
-        $this->maybe_create_mappings_table();
+        $table_name = $wpdb->prefix . 'ql_moodle_instance_mappings';
         
         return $wpdb->replace(
             $table_name,
@@ -3707,10 +3706,7 @@ class QL_Moodle_Integration {
     private function store_nucleus_grouping_mapping($nucleus_id, $course_id, $grouping_id) {
         global $wpdb;
         
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
-        
-        // Criar tabela se não existir
-        $this->maybe_create_mappings_table();
+        $table_name = $wpdb->prefix . 'ql_moodle_instance_mappings';
         
         return $wpdb->replace(
             $table_name,
@@ -3732,7 +3728,7 @@ class QL_Moodle_Integration {
     private function get_circle_group_mapping($circle_id, $course_id) {
         global $wpdb;
         
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
+        $table_name = $wpdb->prefix . 'ql_moodle_instance_mappings';
         
         return $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM $table_name 
@@ -3742,41 +3738,6 @@ class QL_Moodle_Integration {
              AND moodle_object_type = 'group'",
             $circle_id, $course_id
         ), ARRAY_A);
-    }
-    
-    /**
-     * Criar tabela para mapeamentos Moodle se não existir
-     */
-    private function maybe_create_mappings_table() {
-        global $wpdb;
-        
-        $table_name = $wpdb->prefix . 'ql_moodle_mappings';
-        
-        if ($wpdb->get_var("SHOW TABLES LIKE '$table_name'") === $table_name) {
-            return; // Tabela já existe
-        }
-        
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-        $charset_collate = $wpdb->get_charset_collate();
-        
-        $sql = "CREATE TABLE $table_name (
-            id bigint(20) NOT NULL AUTO_INCREMENT,
-            ql_instance_id bigint(20) NOT NULL,
-            ql_instance_type varchar(50) NOT NULL,
-            moodle_course_id bigint(20) NOT NULL,
-            moodle_object_id bigint(20) NOT NULL,
-            moodle_object_type varchar(50) NOT NULL,
-            created_at timestamp DEFAULT CURRENT_TIMESTAMP,
-            updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY mapping_unique (ql_instance_id, ql_instance_type, moodle_course_id, moodle_object_type),
-            KEY ql_instance (ql_instance_id, ql_instance_type),
-            KEY moodle_object (moodle_course_id, moodle_object_id, moodle_object_type)
-        ) $charset_collate;";
-        
-        dbDelta($sql);
-        
-        error_log("QL Moodle: Tabela de mapeamentos criada: $table_name");
     }
     
     /**
@@ -3853,8 +3814,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $data['project_id']
         ));
         
@@ -3890,10 +3851,9 @@ class QL_Moodle_Integration {
         foreach ($child_circles as $circle) {
             global $wpdb;
             $course_mapping = $wpdb->get_row($wpdb->prepare(
-                "SELECT DISTINCT pm.moodle_course_id 
-                 FROM {$wpdb->prefix}ql_project_moodle_mapping pm
-                 JOIN {$wpdb->prefix}ql_projects p ON pm.project_id = p.id
-                 WHERE p.id IN (
+                "SELECT DISTINCT p.moodle_course_id 
+                 FROM {$wpdb->prefix}ql_projects p
+                 WHERE p.moodle_course_id IS NOT NULL AND p.id IN (
                      SELECT project_id FROM {$wpdb->prefix}ql_instances 
                      WHERE id = %d AND project_id IS NOT NULL
                  )",
@@ -4068,8 +4028,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $project_id
         ));
         
@@ -4121,8 +4081,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $context_id
         ));
         
@@ -4146,8 +4106,8 @@ class QL_Moodle_Integration {
         // Buscar curso Moodle correspondente ao projeto
         global $wpdb;
         $course_mapping = $wpdb->get_row($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_project_moodle_mapping 
-             WHERE project_id = %d",
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects 
+             WHERE id = %d AND moodle_course_id IS NOT NULL",
             $context_id
         ));
         
@@ -4373,8 +4333,9 @@ class QL_Moodle_Integration {
         
         // Buscar todos os projetos que têm cursos Moodle mapeados
         $project_mappings = $wpdb->get_results("
-            SELECT project_id, moodle_course_id 
-            FROM {$wpdb->prefix}ql_project_moodle_mapping
+            SELECT id AS project_id, moodle_course_id 
+            FROM {$wpdb->prefix}ql_projects
+            WHERE moodle_course_id IS NOT NULL
         ");
         
         if (empty($project_mappings)) {
@@ -4432,7 +4393,8 @@ class QL_Moodle_Integration {
         // Buscar cursos que têm projetos mapeados
         $mapped_courses = $wpdb->get_col("
             SELECT DISTINCT moodle_course_id 
-            FROM {$wpdb->prefix}ql_project_moodle_mapping
+            FROM {$wpdb->prefix}ql_projects
+            WHERE moodle_course_id IS NOT NULL
         ");
         
         if (empty($mapped_courses)) {

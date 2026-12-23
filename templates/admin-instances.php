@@ -15,7 +15,7 @@ $instance_types = QL_Instances::get_instance_types();
 $hierarchy = $instances_system->get_instances_hierarchy();
 
 // Processar formulário de criação de comunidade
-if (isset($_POST['create_community']) && wp_verify_nonce($_POST['_wpnonce'], 'ql_create_community')) {
+if (isset($_POST['create_community']) && current_user_can('ql_manage_resources') && wp_verify_nonce($_POST['_wpnonce'], 'ql_create_community')) {
     $source_nucleo_id = intval($_POST['source_nucleo_id']);
     $community_name = sanitize_text_field($_POST['community_name']);
     $territory_scope = sanitize_textarea_field($_POST['territory_scope']);
@@ -486,7 +486,7 @@ if (isset($_POST['create_community']) && wp_verify_nonce($_POST['_wpnonce'], 'ql
                 <h3>Visualização Organizacional</h3>
                 <p class="description">Grafo representando o modo atual de organização do coletivo.</p>
                 
-                <div id="ql-governance-graph" data-current-mode="<?php echo $current_mode; ?>">
+                <div id="ql-governance-graph-atual" data-current-mode="<?php echo $current_mode; ?>">
                     <div class="ql-graph-placeholder">
                         <p>📊 Carregando visualização do modo <?php echo ucfirst($current_mode === 'inactive' ? 'Inativo' : ($current_mode === 'assembly' ? 'Assembleia' : 'Descentralizado')); ?>...</p>
                     </div>
@@ -1091,7 +1091,8 @@ if (isset($_POST['create_community']) && wp_verify_nonce($_POST['_wpnonce'], 'ql
     color: #333;
 }
 
-#ql-governance-graph {
+#ql-governance-graph,
+#ql-governance-graph-atual {
     width: 100%;
     height: 400px;
     border: 1px solid #ddd;
@@ -1250,7 +1251,8 @@ if (isset($_POST['create_community']) && wp_verify_nonce($_POST['_wpnonce'], 'ql
     margin-bottom: 20px;
 }
 
-#ql-governance-graph {
+#ql-governance-graph,
+#ql-governance-graph-atual {
     width: 100%;
     height: 500px;
     border: 1px solid #ddd;
@@ -1629,7 +1631,8 @@ document.addEventListener('DOMContentLoaded', function() {
             this.innerHTML = '<span class="dashicons dashicons-update spin"></span> Ativando Modo Assembleia...';
             
             const formData = new FormData();
-            formData.append('action', 'ql_activate_assembly_mode');
+            formData.append('action', 'ql_toggle_assembly_mode');
+            formData.append('assembly_action', 'start');
             formData.append('assembly_id', assemblyId);
             formData.append('nonce', qlInstancesNonce);
             
@@ -1705,7 +1708,7 @@ function resetCommunityForm() {
 
 // Função para inicializar o grafo de governança
 function initializeGovernanceGraph() {
-    const graphContainer = document.getElementById('ql-governance-graph');
+    const graphContainer = document.getElementById('ql-governance-graph-atual');
     if (!graphContainer) return;
     
     const currentMode = graphContainer.dataset.currentMode;
@@ -1714,47 +1717,20 @@ function initializeGovernanceGraph() {
     fetchRealDataAndRenderGraph(currentMode);
 }
 
-// Função para buscar dados reais do banco e renderizar grafo
+// Renderizar o grafo com as instâncias carregadas do banco pela página
 function fetchRealDataAndRenderGraph(mode) {
-    const graphContainer = document.getElementById('ql-governance-graph');
+    const graphContainer = document.getElementById('ql-governance-graph-atual');
     if (!graphContainer) return;
     
-    // Mostrar loading
-    graphContainer.innerHTML = '<div class="ql-graph-loading" style="display: flex; align-items: center; justify-content: center; height: 100%; color: #666;"><span class="dashicons dashicons-update spin" style="font-size: 32px; margin-right: 10px;"></span>Carregando dados organizacionais...</div>';
-    
-    // Buscar dados reais via AJAX
-    fetch(ajaxurl, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({
-            action: 'ql_get_governance_graph_data',
-            mode: mode,
-            nonce: qlInstancesNonce
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            // Usar dados reais do servidor
-            renderGovernanceGraph(graphContainer, data.data.graph_data, mode);
-        } else {
-            // Fallback para dados simulados se houver erro
-            console.warn('Erro ao buscar dados reais, usando dados simulados:', data.data?.message);
-            const fallbackData = generateGraphData(mode);
-            renderGovernanceGraph(graphContainer, fallbackData, mode);
-        }
-    })
-    .catch(error => {
-        console.error('Erro ao buscar dados do grafo:', error);
-        // Fallback para dados simulados
-        const fallbackData = generateGraphData(mode);
-        renderGovernanceGraph(graphContainer, fallbackData, mode);
-    });
+    const graphData = generateGraphData(mode);
+    if (!graphData.nodes.length) {
+        graphContainer.innerHTML = '<p style="text-align: center; color: #666; padding: 40px;">Nenhuma instância cadastrada para exibir.</p>';
+        return;
+    }
+    renderGovernanceGraph(graphContainer, graphData, mode);
 }
 
-// Função para gerar dados do grafo baseado no modo atual (fallback com dados simulados)
+// Função para gerar dados do grafo baseado no modo atual
 function generateGraphData(mode) {
     // Usar dados reais se disponíveis no PHP
     const realInstances = typeof qlInstancesData !== 'undefined' ? qlInstancesData : null;
@@ -1789,16 +1765,6 @@ function generateGraphData(mode) {
             };
             nodes.push(coletivoNode);
         }
-    } else {
-        // Dados básicos simulados como fallback - incluindo o "Teste coletivo"
-        nodes = [
-            { id: 1, label: 'Círculo Arte', group: 'circulo', level: 1, members: 8, status: 'active', trilha_id: 2 },
-            { id: 2, label: 'Círculo Ciência', group: 'circulo', level: 1, members: 12, status: 'active', trilha_id: 1, is_coletivo_circle: true },
-            { id: 3, label: 'Círculo Educação', group: 'circulo', level: 1, members: 6, status: 'active', trilha_id: 3 },
-            { id: 4, label: 'Núcleo Central', group: 'nucleo', level: 2, members: 25, status: 'active' },
-            { id: 5, label: 'Comunidade Vila Madalena', group: 'comunidade', level: 3, members: 45, status: 'active' },
-            { id: 6, label: 'Teste coletivo', group: 'coletivo', level: 4, members: 50, status: 'active', trilha_id: 1 }
-        ];
     }
 
 // Função auxiliar para determinar nível da instância

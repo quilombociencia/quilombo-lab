@@ -533,7 +533,7 @@ class QLGovernanceGraph {
             const response = await this.makeRequest('ql_toggle_assembly_mode', {
                 coletivo_id: this.coletivo_id,
                 assembly_id: parseInt(assemblyId),
-                action: 'start'
+                assembly_action: 'start'
             });
             
             if (response.success) {
@@ -561,7 +561,7 @@ class QLGovernanceGraph {
             const response = await this.makeRequest('ql_toggle_assembly_mode', {
                 coletivo_id: this.coletivo_id,
                 assembly_id: currentState.data.metadata.assembly_id,
-                action: 'end'
+                assembly_action: 'end'
             });
             
             if (response.success) {
@@ -644,13 +644,13 @@ class QLGovernanceGraph {
     async makeRequest(action, data) {
         const formData = new FormData();
         formData.append('action', action);
-        formData.append('nonce', ql_admin_ajax.nonce);
+        formData.append('nonce', ql_admin.nonce);
         
         Object.keys(data).forEach(key => {
             formData.append(key, data[key]);
         });
         
-        const response = await fetch(ql_admin_ajax.ajax_url, {
+        const response = await fetch(ql_admin.ajax_url, {
             method: 'POST',
             body: formData
         });

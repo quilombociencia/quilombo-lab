@@ -115,14 +115,12 @@ class QL_Instances {
      */
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'maybe_create_instances_tables']);
         // Comentado: menu movido para QL_Admin sob menu Organização
         // add_action('admin_menu', [$this, 'add_admin_menu']);
         
         // Hooks para gestão de instâncias
         add_action('ql_instance_created', [$this, 'on_instance_created'], 10, 3);
-        add_action('ql_instance_updated', [$this, 'on_instance_updated'], 10, 3);
-        add_action('ql_instance_member_added', [$this, 'on_member_added'], 10, 4);
-        add_action('ql_instance_member_removed', [$this, 'on_member_removed'], 10, 4);
         
         // AJAX handlers
         add_action('wp_ajax_ql_import_moodle_groups', [$this, 'ajax_import_moodle_groups']);
@@ -133,6 +131,8 @@ class QL_Instances {
         add_action('wp_ajax_ql_update_nucleus_address', [$this, 'ajax_update_nucleus_address']);
         add_action('wp_ajax_ql_get_nucleus_address', [$this, 'ajax_get_nucleus_address']);
         add_action('wp_ajax_ql_create_community', [$this, 'ajax_create_community']);
+        add_action('wp_ajax_ql_define_nucleo_territory', [$this, 'ajax_define_nucleo_territory']);
+        add_action('wp_ajax_ql_create_community_from_nucleo', [$this, 'ajax_create_community_from_nucleo']);
         add_action('wp_ajax_ql_create_assembly', [$this, 'ajax_create_assembly']);
         add_action('wp_ajax_ql_schedule_assembly', [$this, 'ajax_schedule_assembly']);
         
@@ -145,9 +145,6 @@ class QL_Instances {
      * Inicialização
      */
     public function init() {
-        // Criar tabelas se necessário
-        $this->maybe_create_instances_tables();
-        
         // Registrar post types para instâncias (opcional - para páginas públicas)
         $this->register_instance_post_types();
     }
@@ -155,7 +152,7 @@ class QL_Instances {
     /**
      * Criar tabelas para instâncias
      */
-    private function maybe_create_instances_tables() {
+    public function maybe_create_instances_tables() {
         global $wpdb;
         
         // Tabela principal de instâncias
@@ -236,8 +233,6 @@ class QL_Instances {
             
             dbDelta($sql);
         }
-        
-        error_log("QL Instances: Tabelas criadas/verificadas");
     }
     
     /**
@@ -577,6 +572,17 @@ class QL_Instances {
         return $wpdb->get_results($wpdb->prepare($sql, $params));
     }
 
+    /**
+     * Obter todas as instâncias não excluídas
+     */
+    public function get_all_instances() {
+        global $wpdb;
+        
+        return $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}ql_instances WHERE status != 'deleted' ORDER BY type ASC, name ASC"
+        );
+    }
+    
     /**
      * Verificar se usuário pode criar instância
      */
@@ -929,6 +935,10 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $course_id = !empty($_POST['course_id']) ? intval($_POST['course_id']) : null;
         
         $result = $this->import_from_moodle_groups($course_id);
@@ -955,6 +965,10 @@ class QL_Instances {
             wp_die('Nonce inválido');
         }
         
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
         $result = $this->import_from_moodle_groups();
         
         if (is_wp_error($result)) {
@@ -973,6 +987,10 @@ class QL_Instances {
     public function ajax_add_member() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $instance_id = intval($_POST['instance_id']);
@@ -994,6 +1012,10 @@ class QL_Instances {
     public function ajax_remove_member() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_circulos')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $instance_id = intval($_POST['instance_id']);
@@ -1028,6 +1050,10 @@ class QL_Instances {
     public function ajax_update_nucleus_address() {
         if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
             wp_die('Nonce inválido');
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_resources')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
         }
         
         $nucleus_id = intval($_POST['nucleus_id']);
@@ -1262,6 +1288,7 @@ class QL_Instances {
             'description' => sanitize_textarea_field($options['description'] ?? "Comunidade do território: {$territory_scope}"),
             'status' => 'active',
             'creator_id' => $creator_id,
+            'parent_instance_id' => $options['parent_id'] ?? null,
             'territory_id' => $options['territory_id'] ?? null,
             'settings' => json_encode([
                 'territory_scope' => $territory_scope,
@@ -1540,6 +1567,88 @@ class QL_Instances {
                 'community_id' => $result
             ]);
         }
+    }
+    
+    /**
+     * Validar a requisição e devolver o núcleo indicado em nucleo_id
+     */
+    private function require_nucleo_from_request() {
+        if (!wp_verify_nonce($_POST['nonce'] ?? '', 'ql_admin_nonce')) {
+            wp_send_json_error(['message' => 'Verificação de segurança falhou'], 403);
+        }
+        
+        if (!current_user_can('manage_options') && !current_user_can('ql_manage_resources')) {
+            wp_send_json_error(['message' => 'Permissões insuficientes'], 403);
+        }
+        
+        $nucleo = $this->get_instance_by_id(intval($_POST['nucleo_id'] ?? 0));
+        if (!$nucleo || $nucleo->type !== 'nucleo') {
+            wp_send_json_error(['message' => 'Núcleo não encontrado'], 404);
+        }
+        
+        return $nucleo;
+    }
+    
+    /**
+     * AJAX - Definir a abrangência territorial de um núcleo
+     */
+    public function ajax_define_nucleo_territory() {
+        global $wpdb;
+        $nucleo = $this->require_nucleo_from_request();
+        
+        $territory_scope = sanitize_textarea_field(wp_unslash($_POST['territory_scope'] ?? ''));
+        if ($territory_scope === '') {
+            wp_send_json_error(['message' => 'A descrição do território é obrigatória']);
+        }
+        
+        $metadata = json_decode($nucleo->metadata ?: '{}', true) ?: [];
+        $metadata['territory_scope'] = $territory_scope;
+        $metadata['community_name'] = sanitize_text_field(wp_unslash($_POST['community_name'] ?? ''));
+        
+        $result = $wpdb->update(
+            $wpdb->prefix . 'ql_instances',
+            ['metadata' => wp_json_encode($metadata)],
+            ['id' => $nucleo->id],
+            ['%s'],
+            ['%d']
+        );
+        
+        if ($result === false) {
+            wp_send_json_error(['message' => 'Erro ao salvar o território']);
+        }
+        
+        wp_send_json_success(['message' => 'Território definido com sucesso']);
+    }
+    
+    /**
+     * AJAX - Criar comunidade a partir do território definido em um núcleo
+     */
+    public function ajax_create_community_from_nucleo() {
+        $nucleo = $this->require_nucleo_from_request();
+        
+        $metadata = json_decode($nucleo->metadata ?: '{}', true) ?: [];
+        if (empty($metadata['territory_scope'])) {
+            wp_send_json_error(['message' => 'Defina o território do núcleo antes de criar a comunidade']);
+        }
+        
+        $name = !empty($metadata['community_name']) ? $metadata['community_name'] : 'Comunidade ' . $nucleo->name;
+        $community_id = $this->create_community($name, $metadata['territory_scope'], get_current_user_id(), [
+            'parent_id' => $nucleo->id,
+            'auto_membership' => false
+        ]);
+        
+        if (is_wp_error($community_id)) {
+            wp_send_json_error(['message' => $community_id->get_error_message()]);
+        }
+        
+        foreach ($this->get_instance_members($nucleo->id) as $member) {
+            // Quem cria já entrou como fundador
+            if ((int) $member->user_id !== get_current_user_id()) {
+                $this->add_member_to_instance($community_id, $member->user_id, 'member');
+            }
+        }
+        
+        wp_send_json_success(['message' => 'Comunidade criada com sucesso', 'community_id' => $community_id]);
     }
     
     /**

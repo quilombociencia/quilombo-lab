@@ -24,6 +24,7 @@ class QL_User_Sync {
     
     private function __construct() {
         add_action('init', [$this, 'init']);
+        add_action('ql_install_tables', [$this, 'ensure_user_mapping_table']);
         add_action('user_register', [$this, 'on_user_register'], 10, 1);
         add_action('profile_update', [$this, 'on_user_update'], 10, 2);
         add_action('wp_ajax_ql_sync_all_users', [$this, 'ajax_sync_all_users']);
@@ -50,9 +51,6 @@ class QL_User_Sync {
         if (!wp_next_scheduled('ql_user_sync_cron')) {
             wp_schedule_event(time(), 'hourly', 'ql_user_sync_cron');
         }
-        
-        // Criar tabela de mapeamento de usuários se não existir
-        $this->ensure_user_mapping_table();
     }
     
     /**
@@ -72,7 +70,7 @@ class QL_User_Sync {
     /**
      * Criar/verificar tabela de mapeamento de usuários
      */
-    private function ensure_user_mapping_table() {
+    public function ensure_user_mapping_table() {
         global $wpdb;
         
         $table_name = $wpdb->prefix . 'ql_user_mappings';
