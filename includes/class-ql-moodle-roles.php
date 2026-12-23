@@ -30,6 +30,15 @@ class QL_Moodle_Roles {
         'student' => 'subscriber'     // Participante
     ];
     
+    /** Nomes técnicos que um Moodle já configurado pode usar para os papéis do Modelo Organizativo */
+    const ALIASES = [
+        'teacher' => 'orientacao',
+        'operator' => 'operacao',
+        'communicator' => 'comunicacao',
+        'documenting' => 'documentacao',
+        'manager' => 'gestao'
+    ];
+    
     private static $instance = null;
     
     /** Alteração feita pelo próprio plugin */
@@ -57,6 +66,21 @@ class QL_Moodle_Roles {
      */
     public static function get_shortnames() {
         return array_keys(self::DEFAULT_BASES);
+    }
+    
+    /**
+     * Papel com o nome técnico da lista. "manager" só é Gestão quando se chama Gestão no Moodle:
+     * o Gerente comum fica de fora. O mesmo vale para os demais.
+     */
+    public static function canonical_role($role) {
+        $shortname = self::ALIASES[$role['shortname']] ?? '';
+        $known = get_option(QL_Moodle_Push::ROLE_IDS_OPTION, [])[$shortname] ?? 0;
+        
+        if ($shortname && $shortname === strtolower(remove_accents(trim($role['name'])))
+            && (!$known || (int) $known === (int) $role['roleid'])) {
+            $role['shortname'] = $shortname;
+        }
+        return $role;
     }
     
     /**

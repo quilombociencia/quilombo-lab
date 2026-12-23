@@ -33,6 +33,9 @@ class QL_User_Sync {
     /** Alteração vinda do Moodle em andamento */
     private $syncing = false;
     
+    /** Conta sendo criada agora */
+    private $registering = false;
+    
     /** Conta em criação a partir do Moodle (SAML ou importação) */
     private $creating_from_moodle = false;
     
@@ -130,7 +133,12 @@ class QL_User_Sync {
         
         $user = get_userdata($user_id);
         if ($user) {
-            $this->verify_user($user, true);
+            $this->registering = true;
+            try {
+                $this->verify_user($user, true);
+            } finally {
+                $this->registering = false;
+            }
         }
     }
     
@@ -330,7 +338,8 @@ class QL_User_Sync {
     }
     
     /**
-     * Comparar a conta com as pessoas do Moodle e gravar o vínculo quando e-mail, nome e sobrenome forem iguais
+     * Comparar a conta com as pessoas do Moodle e gravar o vínculo quando e-mail, nome e sobrenome forem iguais.
+     * Nome ou sobrenome vazio no WordPress não impede: é copiado do Moodle.
      */
     private function match_user($user, $moodle_users) {
         $status = 'sem_correspondente';
@@ -345,16 +354,60 @@ class QL_User_Sync {
                 continue;
             }
             
-            if ($this->normalize($moodle_user['firstname'] ?? '') !== $this->normalize($user->first_name)
-                || $this->normalize($moodle_user['lastname'] ?? '') !== $this->normalize($user->last_name)) {
+            $names = ['first_name' => $moodle_user['firstname'] ?? '', 'last_name' => $moodle_user['lastname'] ?? ''];
+            $empty = array_filter($names, fn($field) => trim($user->$field) === '', ARRAY_FILTER_USE_KEY);
+            $different = array_filter(
+                array_diff_key($names, $empty),
+                fn($name, $field) => $this->normalize($name) !== $this->normalize($user->$field),
+                ARRAY_FILTER_USE_BOTH
+            );
+            if ($different || ($empty && !$this->can_match_by_email($user))) {
                 $status = 'nome_diferente';
                 continue;
             }
             
-            return $this->link_user($user, $moodle_user['id'], 'synced') ? 'vinculado' : 'ja_vinculado_a_outra_conta';
+            if (!$this->link_user($user, $moodle_user['id'], 'synced')) {
+                return 'ja_vinculado_a_outra_conta';
+            }
+            $this->fill_names($user, array_filter($empty, fn($name) => trim($name) !== ''));
+            return 'vinculado';
         }
         
         return $status;
+    }
+    
+    /**
+     * Sem nome no WordPress, basta o e-mail para as contas que já estavam ativas e as criadas pela administração.
+     * Em cadastro aberto ao público não: qualquer pessoa poderia informar o e-mail de outra.
+     */
+    private function can_match_by_email($user) {
+        return get_user_meta($user->ID, self::CREATE_META, true)
+            || (!$this->registering && !self::is_inactive($user->ID));
+    }
+    
+    /**
+     * Copiar do Moodle o nome ou o sobrenome que falta no WordPress
+     */
+    private function fill_names($user, $names) {
+        if (!$names) {
+            return;
+        }
+        
+        // O nome exibido acompanha se ainda era o nome de usuário
+        if ($user->display_name === $user->user_login || trim($user->display_name) === '') {
+            $names['display_name'] = trim(($names['first_name'] ?? $user->first_name) . ' ' . ($names['last_name'] ?? $user->last_name));
+        }
+        
+        $was_syncing = $this->syncing;
+        $this->syncing = true;
+        try {
+            $updated = wp_update_user(['ID' => $user->ID] + $names);
+        } finally {
+            $this->syncing = $was_syncing;
+        }
+        if (is_wp_error($updated)) {
+            error_log("QL User Sync: Erro ao copiar o nome do usuário {$user->ID}: " . $updated->get_error_message());
+        }
     }
     
     /**
