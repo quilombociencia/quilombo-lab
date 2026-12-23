@@ -22,6 +22,8 @@
     // Cache de mapas
     const maps = new Map();
     
+    const escapeHtml = (text) => $('<i>').text(text || '').html().replace(/"/g, '&quot;');
+    
     /**
      * Classe principal para gerenciar territórios
      */
@@ -39,14 +41,21 @@
         bindEvents() {
             $(document).on('click', '.ql-search-address', this.searchAddress.bind(this));
             $(document).on('click', '.ql-save-territory-bounds', this.saveTerritoryBounds.bind(this));
-            $(document).on('click', '.ql-locate-user', this.locateUser.bind(this));
             $(document).on('submit', '.ql-user-location-form', this.saveUserLocation.bind(this));
             $(document).on('click', '.ql-territory-search-result', this.selectSearchResult.bind(this));
         }
         
         initMaps() {
-            $('.ql-territory-map').each((index, element) => {
-                this.createMap(element);
+            if (typeof L === 'undefined') {
+                return;
+            }
+            
+            // Só os mapas que pedem: as telas do painel iniciam os próprios
+            // em outros elementos .ql-territory-map, e o Leaflet recusa iniciar duas vezes
+            $('.ql-territory-map[data-ql-map]').each((index, element) => {
+                if (!element._leaflet_id) {
+                    this.createMap(element);
+                }
             });
         }
         
@@ -60,6 +69,7 @@
                 zoom: $element.data('zoom') || config.defaultZoom,
                 maxZoom: config.maxZoom,
                 territoryId: $element.data('territory-id'),
+                territory: $element.data('territory'),
                 showControls: $element.data('show-controls') === true,
                 userLocation: $element.data('user-location') === true,
                 interactive: $element.data('interactive') !== false
@@ -120,7 +130,9 @@
             }
             
             // Carregar território específico
-            if (options.territoryId) {
+            if (options.territory) {
+                this.displayTerritoryData(map, options.territory);
+            } else if (options.territoryId) {
                 this.loadTerritory(map, options.territoryId);
             }
             
@@ -179,9 +191,9 @@
                 L.marker([data.lat, data.lng])
                     .addTo(map)
                     .bindPopup(`<div class="ql-map-popup">
-                        <h4>${data.name}</h4>
-                        <p>${data.address || ''}</p>
-                        ${data.url ? `<a href="${data.url}" class="territory-link">Ver Detalhes</a>` : ''}
+                        <h4>${escapeHtml(data.name)}</h4>
+                        <p>${escapeHtml(data.address)}</p>
+                        ${data.url ? `<a href="${escapeHtml(data.url)}" class="territory-link">Ver Detalhes</a>` : ''}
                     </div>`);
             }
             
@@ -221,9 +233,9 @@
                             .addTo(map)
                             .bindPopup(`<div class="ql-map-popup">
                                 <h4>${ql_territories.strings.your_location || 'Sua localização'}</h4>
-                                <button onclick="QLTerritories.saveCurrentLocation(${lat}, ${lng})" class="territory-link">
+                                ${ql_territories.logged_in ? `<button type="button" onclick="QLTerritories.saveCurrentLocation(${lat}, ${lng})" class="territory-link">
                                     ${ql_territories.strings.save_location || 'Salvar localização'}
-                                </button>
+                                </button>` : ''}
                             </div>`);
                         
                         // Trigger evento
