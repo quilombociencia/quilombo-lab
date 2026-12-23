@@ -1366,7 +1366,12 @@ class QL_Moodle_Integration {
             
             $response = $this->make_request($params);
             
-            return $response ?: [];
+            // Lista vazia significa que não há grupos, e isso arquiva círculos: só aceitar uma lista de verdade
+            if (!is_array($response)) {
+                throw new Exception('Resposta inválida do Moodle ao listar os grupos');
+            }
+            
+            return $response;
             
         } catch (Exception $e) {
             error_log('QL Moodle: Erro ao buscar grupos do curso: ' . $e->getMessage());
@@ -2985,10 +2990,11 @@ class QL_Moodle_Integration {
                 return;
             }
             
-            if ($result['created'] || $result['members_added'] || $result['members_removed']) {
+            if ($result['created'] || $result['archived'] || $result['members_added'] || $result['members_removed']) {
                 error_log(sprintf(
-                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d membros adicionados, %d removidos',
+                    'QL Moodle: Grupos sincronizados - %d círculos criados, %d arquivados, %d membros adicionados, %d removidos',
                     $result['created'],
+                    $result['archived'],
                     $result['members_added'],
                     $result['members_removed']
                 ));

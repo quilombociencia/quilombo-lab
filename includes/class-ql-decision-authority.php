@@ -432,7 +432,7 @@ class QL_Decision_Authority {
             SELECT i.*, m.role as member_role
             FROM $instances_table i
             JOIN $members_table m ON i.id = m.instance_id
-            WHERE m.user_id = %d AND m.status = 'active'
+            WHERE m.user_id = %d AND m.status = 'active' AND i.status NOT IN ('deleted', 'archived')
         ", $user_id), ARRAY_A);
         
         return $instances;
