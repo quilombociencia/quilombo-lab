@@ -588,19 +588,12 @@ class QL_Shortcodes {
             $date_filter_tasks = $wpdb->prepare(" AND created_at >= DATE_SUB(NOW(), INTERVAL %d DAY)", $periodo);
         }
 
-        // Projetos como owner
-        $owned_projects = $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$wpdb->prefix}ql_projects p
-             WHERE p.owner_id = %d AND p.status != 'archived'" . $date_filter_projects,
-            $user_id
-        ));
-
-        // Projetos como membro
-        $member_projects = $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(DISTINCT pm.project_id) FROM {$wpdb->prefix}ql_project_members pm
-             INNER JOIN {$wpdb->prefix}ql_projects p ON pm.project_id = p.id
-             WHERE pm.user_id = %d AND p.status != 'archived'" . $date_filter_projects,
-            $user_id
+        // Projetos de que a pessoa participa
+        $projects = $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(DISTINCT p.id) FROM {$wpdb->prefix}ql_projects p
+             LEFT JOIN {$wpdb->prefix}ql_project_members pm ON pm.project_id = p.id AND pm.user_id = %d
+             WHERE (pm.user_id = %d OR (p.owner_id = %d AND COALESCE(p.moodle_course_id, 0) = 0)) AND p.status != 'archived'" . $date_filter_projects,
+            $user_id, $user_id, $user_id
         ));
 
         // Tarefas atribuídas
@@ -621,7 +614,7 @@ class QL_Shortcodes {
         ?>
         <div class="ql-stats-grid">
             <div class="ql-stat-card">
-                <div class="ql-stat-number"><?php echo intval($owned_projects) + intval($member_projects); ?></div>
+                <div class="ql-stat-number"><?php echo intval($projects); ?></div>
                 <div class="ql-stat-label"><?php _e('Projetos', 'quilombo-lab'); ?></div>
             </div>
             <div class="ql-stat-card">
@@ -751,7 +744,7 @@ class QL_Shortcodes {
     private function get_user_projects($user_id, $atts) {
         global $wpdb;
 
-        $where = "(p.owner_id = %d OR pm.user_id = %d)";
+        $where = "(pm.user_id = %d OR (p.owner_id = %d AND COALESCE(p.moodle_course_id, 0) = 0))";
         $params = [$user_id, $user_id];
 
         if ($atts['status'] !== 'todos') {
