@@ -28,6 +28,39 @@ class ensure_roles extends external_api {
         'gestao' => ['Gestão', 'Gere os recursos do projeto.', 'student', ['manager']],
     ];
 
+    /** Nomes curtos que este Moodle já pode usar para os mesmos papéis. */
+    const ALIASES = [
+        'orientacao' => 'teacher',
+        'operacao' => 'operator',
+        'comunicacao' => 'communicator',
+        'documentacao' => 'documenting',
+        'gestao' => 'manager',
+    ];
+
+    /**
+     * IDs dos papéis da lista que existem: nome curto da lista => id.
+     * Outro nome curto só vale se o papel tiver o nome da lista: o Gerente comum não é Gestão.
+     */
+    public static function get_ids(): array {
+        global $DB;
+
+        $roles = [];
+        foreach ($DB->get_records('role', null, '', 'id, shortname, name') as $role) {
+            $roles[$role->shortname] = $role;
+        }
+        $simplify = fn($name) => strtolower(\core_text::specialtoascii(trim($name)));
+        $ids = [];
+        foreach (self::get_shortnames() as $shortname) {
+            $alias = $roles[self::ALIASES[$shortname] ?? ''] ?? null;
+            if (isset($roles[$shortname])) {
+                $ids[$shortname] = (int) $roles[$shortname]->id;
+            } else if ($alias && $simplify($alias->name) === $shortname) {
+                $ids[$shortname] = (int) $alias->id;
+            }
+        }
+        return $ids;
+    }
+
     public static function get_shortnames(): array {
         return array_merge(self::STANDARD, array_keys(self::ROLES));
     }
@@ -46,7 +79,9 @@ class ensure_roles extends external_api {
         self::validate_context($context);
         require_capability('moodle/role:manage', $context);
 
-        $ids = $DB->get_records_menu('role', null, '', 'shortname, id');
+        // Quem pode atribuir e ver, pelos nomes do próprio Moodle.
+        $all = $DB->get_records_menu('role', null, '', 'shortname, id');
+        $ids = self::get_ids();
         $created = [];
 
         if ($create) {
@@ -59,14 +94,14 @@ class ensure_roles extends external_api {
                 set_role_contextlevels($id, [CONTEXT_SYSTEM, CONTEXT_COURSE]);
                 reset_role_capabilities($id);
                 foreach ($assigners as $assigner) {
-                    if (isset($ids[$assigner])) {
-                        core_role_set_assign_allowed($ids[$assigner], $id);
+                    if (isset($all[$assigner])) {
+                        core_role_set_assign_allowed($all[$assigner], $id);
                     }
                 }
                 // Aparecer na lista de participantes.
                 foreach (['manager', 'editingteacher', 'teacher', 'student'] as $viewer) {
-                    if (isset($ids[$viewer])) {
-                        core_role_set_view_allowed($ids[$viewer], $id);
+                    if (isset($all[$viewer])) {
+                        core_role_set_view_allowed($all[$viewer], $id);
                     }
                 }
                 $created[$shortname] = $id;

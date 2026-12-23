@@ -24,19 +24,22 @@ class get_global_roles extends external_api {
         self::validate_context($context);
         require_capability('moodle/role:assign', $context);
 
-        [$insql, $params] = $DB->get_in_or_equal(ensure_roles::get_shortnames(), SQL_PARAMS_NAMED);
+        $ids = ensure_roles::get_ids();
+        if (!$ids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_values($ids), SQL_PARAMS_NAMED);
         $records = $DB->get_records_sql(
-            "SELECT MIN(ra.id) AS id, ra.userid, r.id AS roleid, r.shortname
+            "SELECT MIN(ra.id) AS id, ra.userid, ra.roleid
                FROM {role_assignments} ra
-               JOIN {role} r ON r.id = ra.roleid
-              WHERE ra.contextid = :contextid AND r.shortname $insql
-           GROUP BY ra.userid, r.id, r.shortname",
+              WHERE ra.contextid = :contextid AND ra.roleid $insql
+           GROUP BY ra.userid, ra.roleid",
             $params + ['contextid' => $context->id]
         );
         return array_values(array_map(fn($record) => [
             'userid' => (int) $record->userid,
             'roleid' => (int) $record->roleid,
-            'shortname' => $record->shortname,
+            'shortname' => array_search((int) $record->roleid, $ids, true),
         ], $records));
     }
 

@@ -2320,11 +2320,11 @@ class QL_Moodle_Integration {
                 'firstname' => $user['firstname'] ?? '',
                 'lastname' => $user['lastname'] ?? '',
                 'email' => $user['email'] ?? '',
-                'roles' => array_map(fn($role) => [
+                'roles' => array_map(fn($role) => QL_Moodle_Roles::canonical_role([
                     'roleid' => (int) $role['roleid'],
                     'shortname' => $role['shortname'] ?? '',
                     'name' => $role['name'] ?? ''
-                ], $user['roles'] ?? [])
+                ]), $user['roles'] ?? [])
             ];
         }
         

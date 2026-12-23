@@ -8,6 +8,8 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 ## [Não lançado]
 
 ### Adicionado
+- Papéis que o Moodle já tem com outro nome técnico são reconhecidos e não são criados de novo: `manager`, `teacher`, `operator`, `communicator` e `documenting`, quando se chamam Gestão, Orientação, Operação, Comunicação e Documentação. O Gerente comum continua de fora
+- Conta ativa do WordPress sem nome ou sobrenome é ligada ao Moodle pelo e-mail, e o que falta é copiado de lá. Em cadastro aberto ao público não
 - O formulário do projeto mostra o limite para doações anônimas e, quando o limite é por projeto, permite alterá-lo
 - Tarefas têm custo. Com a opção "Auto-criar Lançamentos", a tarefa concluída vira despesa prevista no fundo, lançada por quem tem papel para isso e efetivada por outra pessoa
 - Permissões por escopo (`QL_Scope`): os papéis do projeto decidem o que cada pessoa pode no fundo correspondente da Gestão Coletiva, sem gravar permissão na conta. Orientação, Documentação e Gestão lançam despesas e administram; Gestão efetiva. Papel global vale também no fundo do coletivo e, nos demais, por um círculo ou núcleo responsável
