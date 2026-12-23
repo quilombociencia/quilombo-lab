@@ -5,6 +5,12 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-23
+
+### Corrigido
+- A imagem da trilha não era importada quando o Moodle tem `slasharguments` desligado, e o projeto ficava com o logotipo do site
+- O laboratório e as listas de projetos mostram todos os projetos. Antes paravam em 10 ou 12. `limite="10"` no shortcode continua limitando
+
 ## [1.5.0] - 2026-12-23
 
 ### Adicionado
