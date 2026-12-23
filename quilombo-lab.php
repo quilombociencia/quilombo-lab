@@ -25,7 +25,7 @@ define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('QL_PLUGIN_VERSION', '1.3.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.1.0');
+define('QL_DB_VERSION', '1.2.0');
 
 /**
  * Classe principal do plugin
