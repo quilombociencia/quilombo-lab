@@ -5,6 +5,13 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.8.1] - 2026-12-23
+
+### Corrigido
+- Ao arrastar um cartão para outra coluna, a tarefa podia voltar para a coluna e o estado anteriores: a coluna de origem também avisava o servidor
+- O estado da tarefa acompanha todas as colunas, e não só a de conclusão: a primeira, "Backlog" e "Para Fazer" deixam a tarefa aberta; "Revisão", "Avaliação" e "Validação", em revisão; as outras, em progresso. "Concluído" conclui e, nos quadros sem ela, a última coluna, como "Publicação"
+- Estado "Em Revisão" nos formulários de criar e editar tarefa
+
 ## [1.8.0] - 2026-12-23
 
 ### Adicionado

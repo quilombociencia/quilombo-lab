@@ -153,6 +153,7 @@
                                             <select name="status">
                                                 <option value="open" ${taskData.status === 'open' ? 'selected' : ''}>Aberta</option>
                                                 <option value="in_progress" ${taskData.status === 'in_progress' ? 'selected' : ''}>Em Progresso</option>
+                                                <option value="review" ${taskData.status === 'review' ? 'selected' : ''}>Em Revisão</option>
                                                 <option value="completed" ${taskData.status === 'completed' ? 'selected' : ''}>Concluída</option>
                                                 <option value="closed" ${taskData.status === 'closed' ? 'selected' : ''}>Fechada</option>
                                             </select>
@@ -276,6 +277,7 @@
                                             <select name="status">
                                                 <option value="open" selected>Aberta</option>
                                                 <option value="in_progress">Em Progresso</option>
+                                                <option value="review">Em Revisão</option>
                                             </select>
                                         </div>
                                     </div>

@@ -370,7 +370,7 @@ class QL_User {
             "SELECT 
                 COUNT(*) as total_tasks,
                 SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_tasks,
-                SUM(CASE WHEN status IN ('open', 'in_progress') THEN 1 ELSE 0 END) as active_tasks,
+                SUM(CASE WHEN status IN ('open', 'in_progress', 'review') THEN 1 ELSE 0 END) as active_tasks,
                 MAX(updated_at) as last_activity
              FROM {$wpdb->prefix}ql_tasks 
              WHERE assigned_user_id = %d",
