@@ -176,6 +176,7 @@ class QuilomboLaboratorio {
             'class-ql-calendar.php',
             'class-ql-reports.php',
             'class-ql-moodle-integration.php',
+            'class-ql-assemblies.php',
             'class-ql-moodle-notices.php',
             'class-ql-moodle-installer.php',
             'class-ql-moodle-push.php',
@@ -305,6 +306,9 @@ class QuilomboLaboratorio {
         }
         
         // Instalação do complemento no Moodle
+        if (class_exists('QL_Assemblies')) {
+            QL_Assemblies::get_instance();
+        }
         if (class_exists('QL_Moodle_Notices')) {
             QL_Moodle_Notices::get_instance();
         }
@@ -913,6 +917,7 @@ class QuilomboLaboratorio {
         wp_clear_scheduled_hook('ql_daily_cleanup');
         wp_clear_scheduled_hook('ql_moodle_groups_sync');
         wp_clear_scheduled_hook('ql_moodle_notices');
+        wp_unschedule_hook('ql_assembly_dates');
         
         // Flush rewrite rules
         flush_rewrite_rules();

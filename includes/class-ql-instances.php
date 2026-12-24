@@ -466,6 +466,9 @@ class QL_Instances {
         
         // Lógica específica por tipo
         switch ($instance->type) {
+            case 'assembleia':
+                return; // As datas é que definem, não o número de participantes
+                
             case 'circulo':
                 if ($member_count === 0) {
                     $new_status = 'empty';

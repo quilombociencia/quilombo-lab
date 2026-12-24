@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 
 $instances_system = QL_Instances::get_instance();
 $instance_types = QL_Instances::get_instance_types();
+QL_Assemblies::get_instance()->refresh();
 $hierarchy = $instances_system->get_instances_hierarchy();
 
 // Processar formulário de criação de comunidade
@@ -72,7 +73,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                     <ul>
                         <li><strong>Círculos:</strong> Criados automaticamente como <em>grupos</em> no Moodle</li>
                         <li><strong>Núcleos:</strong> Criados automaticamente como <em>agrupamentos</em> no Moodle</li>
-                        <li><strong>Assembleias:</strong> Criadas a partir de trilhas no Moodle com categoria assembleia</li>
+                        <li><strong>Assembleias:</strong> Criadas a partir das trilhas da categoria Assembleia no Moodle, com os inscritos como participantes. Ficam ativas entre as datas de início e fim da trilha; sem data de fim, só no dia do início</li>
                         <li><strong>Comunidades:</strong> Criadas definindo abrangência territorial de núcleos existentes</li>
                     </ul>
                 </div>
@@ -85,8 +86,8 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                         Sincronizar Grupos/Agrupamentos do Moodle
                     </button>
                     <p class="description" style="font-size: 12px; color: #666; margin-top: 8px;">
-                        <strong>Automático:</strong> Círculos e Núcleos são sincronizados automaticamente do Moodle. 
-                        <strong>Manual:</strong> Comunidades, Coletivos e Assembleias são criados manualmente nesta página.
+                        <strong>Automático:</strong> Círculos, Núcleos e Assembleias são sincronizados automaticamente do Moodle. 
+                        <strong>Manual:</strong> Comunidades são criadas manualmente nesta página.
                     </p>
                 </div>
             </div>
@@ -453,15 +454,13 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                     
                     <div class="ql-mode-activation">
                         <?php if (!empty($assembleias_ativas)): ?>
-                            <button type="button" class="button button-primary ql-activate-assembly-mode" 
-                                    data-assembly-id="<?php echo $assembleias_ativas[0]->id; ?>">
-                                <span class="dashicons dashicons-megaphone"></span>
-                                Ativar Modo Assembleia (Permanente)
-                            </button>
-                            <p class="description">Este botão ativa permanentemente o modo assembleia. Use os botões de visualização acima para ver diferentes modos temporariamente.</p>
+                            <?php foreach ($assembleias_ativas as $assembleia): ?>
+                            <p><strong><?php echo esc_html($assembleia->name); ?></strong> <?php echo esc_html(QL_Assemblies::get_period($assembleia)); ?></p>
+                            <?php endforeach; ?>
+                            <p class="description">O Modo Assembleia começa e termina com as datas da trilha no Moodle.</p>
                         <?php else: ?>
                             <div class="notice notice-info inline">
-                                <p><strong>Para ativar o Modo Assembleia:</strong> Crie uma trilha com categoria "assembleia" no Moodle e sincronize.</p>
+                                <p><strong>Para ativar o Modo Assembleia:</strong> Crie no Moodle uma trilha na categoria Assembleia. O modo fica ativo entre as datas de início e fim dela.</p>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -749,6 +748,8 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
 .ql-instance-status.initial { background: #ffc107; color: #000; }
 .ql-instance-status.forming { background: #17a2b8; }
 .ql-instance-status.complete { background: #007bff; }
+.ql-instance-status.scheduled { background: #ffc107; color: #000; }
+.ql-instance-status.completed { background: #6c757d; }
 
 .ql-instance-members {
     padding: 15px;
@@ -2160,7 +2161,11 @@ function render_instances_tree($hierarchy, $instances_system) {
                 $output .= '<span class="ql-instance-type">— Projeto: ' . esc_html($project['name']) . '</span>';
             }
         }
-        $output .= '<span class="ql-instance-status ' . $instance->status . '">' . ucfirst($instance->status) . '</span>';
+        if ($instance->type === 'assembleia' && ($period = QL_Assemblies::get_period($instance))) {
+            $output .= '<span class="ql-instance-type">' . esc_html($period) . '</span>';
+        }
+        $status_label = $instance->type === 'assembleia' ? (QL_Assemblies::get_status_labels()[$instance->status] ?? '') : '';
+        $output .= '<span class="ql-instance-status ' . esc_attr($instance->status) . '">' . esc_html($status_label ?: ucfirst($instance->status)) . '</span>';
         $output .= '</div>';
         $output .= '<div class="ql-member-count">' . count($members) . ' membros</div>';
         $output .= '</div>';
