@@ -2,7 +2,7 @@
 namespace local_quilombolab;
 
 /**
- * Avisa o WordPress de que uma trilha foi criada ou alterada, ou de que mudaram nela atividades, inscrições, papéis ou grupos.
+ * Avisa o WordPress de que uma trilha foi criada, alterada ou excluída, ou de que mudaram nela atividades, inscrições, papéis ou grupos.
  *
  * O aviso leva só os números das trilhas, assinados: nenhum dado de pessoas. O WordPress então consulta o Moodle.
  * Sai um aviso por requisição, ao final dela, sem depender do cron. Se falhar, a sincronização periódica resolve.
@@ -13,6 +13,8 @@ class notifier {
     private const ACTIVITIES = 0;
     private const PEOPLE = 1;
     private const COURSE = 2;
+    /** A trilha não existe mais: o que mudou nela antes, ao ser esvaziada, não importa. */
+    private const DELETED = 3;
 
     /** @var array trilhas desta requisição => o que mudou */
     private static $courses = [];
@@ -39,7 +41,9 @@ class notifier {
             \core_shutdown_manager::register_function([self::class, 'flush']);
         }
         $level = self::PEOPLE;
-        if (strpos($event->eventname, '\core\event\course_module_') === 0) {
+        if ($event->eventname === '\core\event\course_deleted') {
+            $level = self::DELETED;
+        } else if (strpos($event->eventname, '\core\event\course_module_') === 0) {
             $level = self::ACTIVITIES;
         } else if (strpos($event->eventname, '\core\event\course_') === 0) {
             $level = self::COURSE;
@@ -52,9 +56,10 @@ class notifier {
         self::$courses = [];
         if ($courses) {
             $code = self::send([
-                'courses' => array_keys(array_filter($courses)),
+                'courses' => array_keys(array_filter($courses, fn($level) => $level && $level !== self::DELETED)),
                 'changed' => array_keys($courses, self::COURSE, true),
                 'activities' => array_keys($courses, self::ACTIVITIES, true),
+                'deleted' => array_keys($courses, self::DELETED, true),
             ]);
             if ($code !== 200 && $code !== 202) {
                 error_log("local_quilombolab: o WordPress não recebeu o aviso (HTTP $code)"); // phpcs:ignore
