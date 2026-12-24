@@ -65,7 +65,7 @@ class QL_Moodle_Tasks {
         $errors = [];
         try {
             $projects = $wpdb->get_results(
-                "SELECT id, name, status, settings, moodle_course_id FROM {$wpdb->prefix}ql_projects WHERE moodle_course_id > 0"
+                "SELECT id, name, status, settings, moodle_course_id FROM {$wpdb->prefix}ql_projects WHERE moodle_course_id > 0 AND " . QL_Deleted_Courses::sql_exists()
                 . ($course_ids ? ' AND moodle_course_id IN (' . implode(',', $course_ids) . ')' : '') . ' ORDER BY id'
             );
             foreach ($projects as $project) {

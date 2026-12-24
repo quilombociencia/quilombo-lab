@@ -1,14 +1,14 @@
 <?php
 defined('MOODLE_INTERNAL') || die();
 
-// Trilhas criadas ou alteradas, atividades e suas conclusões e mudanças em inscrições, papéis, grupos e agrupamentos:
+// Trilhas criadas, alteradas ou excluídas, atividades e suas conclusões e mudanças em inscrições, papéis, grupos e agrupamentos:
 // o WordPress é avisado na hora.
 $observers = array_map(fn($event) => [
     'eventname' => '\core\event\\' . $event,
     'callback' => '\local_quilombolab\notifier::observe',
     'internal' => false, // Só depois de a mudança estar gravada.
 ], [
-    'course_created', 'course_updated', 'course_restored',
+    'course_created', 'course_updated', 'course_restored', 'course_deleted',
     'course_module_created', 'course_module_updated', 'course_module_deleted', 'course_module_completion_updated',
     'user_enrolment_created', 'user_enrolment_updated', 'user_enrolment_deleted',
     'role_assigned', 'role_unassigned',

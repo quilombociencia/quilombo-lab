@@ -742,7 +742,7 @@ class QL_Instances {
             "SELECT m.moodle_course_id, m.course_name, p.id AS project_id
              FROM {$wpdb->prefix}ql_moodle_mappings m
              JOIN {$wpdb->prefix}ql_projects p ON p.id = m.ql_project_id
-             WHERE COALESCE(p.status, '') NOT IN ('archived', 'completed', 'cancelled')"
+             WHERE COALESCE(p.status, '') NOT IN ('archived', 'completed', 'cancelled') AND " . QL_Deleted_Courses::sql_exists('p.')
             . ($course_id ? $wpdb->prepare(' AND m.moodle_course_id = %d', $course_id) : '')
         );
         

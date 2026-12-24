@@ -957,6 +957,7 @@ class QL_Moodle_Integration {
             ));
             
             if ($project_exists) {
+                QL_Deleted_Courses::get_instance()->forget($project_exists);
                 // Atualizar projeto existente
                 $project_id = $this->update_project_from_course($course, $trilha_type, $existing_mapping->ql_project_id);
                 $this->update_course_mapping($course['id'], $course, $project_id, $trilha_type);
@@ -2765,7 +2766,7 @@ class QL_Moodle_Integration {
         $moodle_projects = $wpdb->get_results("
             SELECT p.id as project_id, p.name as project_name, p.moodle_course_id 
             FROM {$wpdb->prefix}ql_projects p 
-            WHERE p.moodle_course_id IS NOT NULL AND p.moodle_course_id > 0
+            WHERE p.moodle_course_id IS NOT NULL AND p.moodle_course_id > 0 AND " . QL_Deleted_Courses::sql_exists('p.') . "
             " . ($course_ids ? 'AND p.moodle_course_id IN (' . implode(',', $course_ids) . ')' : '') . "
             ORDER BY p.id
         ");
@@ -2828,7 +2829,7 @@ class QL_Moodle_Integration {
         global $wpdb;
         $projects = $wpdb->get_results(
             "SELECT moodle_course_id, id FROM {$wpdb->prefix}ql_projects
-             WHERE moodle_course_id > 1 AND is_coletivo = 0 AND creator_id IS NULL", OBJECT_K
+             WHERE moodle_course_id > 1 AND is_coletivo = 0 AND creator_id IS NULL AND " . QL_Deleted_Courses::sql_exists(), OBJECT_K
         );
         if (!$projects) {
             return;
@@ -2863,6 +2864,25 @@ class QL_Moodle_Integration {
             }
         }
         return null;
+    }
+    
+    /**
+     * Das trilhas informadas, as que não existem mais no Moodle
+     * @return bool[] trilha => a exclusão está no registro do Moodle
+     */
+    public function get_deleted_courses($course_ids) {
+        $params = [];
+        foreach (array_values($course_ids) as $index => $course_id) {
+            $params["courseids[{$index}]"] = (int) $course_id;
+        }
+        $rows = $this->call_moodle_api('local_quilombolab_get_deleted_courses', $params);
+        $deleted = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (isset($row['courseid'], $row['logged'])) {
+                $deleted[(int) $row['courseid']] = (bool) $row['logged'];
+            }
+        }
+        return $deleted;
     }
     
     /**

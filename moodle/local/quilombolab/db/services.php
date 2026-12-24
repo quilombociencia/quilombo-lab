@@ -26,6 +26,12 @@ $functions = [
         'type' => 'read',
         'capabilities' => 'moodle/role:assign',
     ],
+    'local_quilombolab_get_deleted_courses' => [
+        'classname' => 'local_quilombolab\external\get_deleted_courses',
+        'description' => 'Tells which of the given courses no longer exist, and whether the deletion was logged.',
+        'type' => 'read',
+        'capabilities' => 'moodle/role:assign',
+    ],
     'local_quilombolab_get_my_tasks' => [
         'classname' => 'local_quilombolab\external\get_my_tasks',
         'description' => 'Shows the open tasks of the current user in all Quilombo Lab projects.',
