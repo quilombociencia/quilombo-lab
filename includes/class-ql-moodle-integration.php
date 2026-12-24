@@ -650,6 +650,47 @@ class QL_Moodle_Integration {
      * Sincronizar cursos do Moodle
      */
     public function sync_courses_from_moodle() {
+        return $this->with_courses_lock(60, function() {
+            return $this->sync_courses_unlocked();
+        }) ?: ['success' => false, 'message' => 'Já há uma sincronização de trilhas em andamento'];
+    }
+    
+    /**
+     * Criar ou atualizar o projeto de uma trilha. Lança exceção se ela não puder ser lida.
+     * @return array|null null se outra sincronização de trilhas não terminou no tempo de espera
+     */
+    public function sync_course($course_id, $wait = 0) {
+        return $this->with_courses_lock($wait, function() use ($course_id) {
+            $this->ensure_mappings_table();
+            $this->ensure_meta_table();
+            $courses = $this->call_moodle_api('core_course_get_courses', ['options[ids][0]' => (int) $course_id]);
+            if (!isset($courses[0]['id']) || (int) $courses[0]['id'] !== (int) $course_id) {
+                throw new Exception('Trilha não encontrada no Moodle');
+            }
+            $result = $this->process_moodle_course($this->add_course_images($courses)[0]);
+            // O fundo na Gestão Coletiva acompanha o nome e a situação do projeto
+            QL_GC_Integration::get_instance()->sync_fund($result['project_id']);
+            return $result;
+        });
+    }
+    
+    /**
+     * Duas sincronizações ao mesmo tempo criariam dois projetos para a mesma trilha
+     */
+    private function with_courses_lock($wait, $callback) {
+        global $wpdb;
+        $lock = $wpdb->prefix . 'ql_moodle_courses';
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lock, $wait))) {
+            return null;
+        }
+        try {
+            return $callback();
+        } finally {
+            $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+    
+    private function sync_courses_unlocked() {
         error_log('QL Moodle Sync: Iniciando sincronização');
         
         // Garantir que as tabelas estão criadas
@@ -2708,28 +2749,34 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Sincronizar as inscrições e os papéis de todas as trilhas com os projetos
+     * Sincronizar as inscrições e os papéis das trilhas com os projetos
+     * @param int[] $course_ids vazio para todas. As rotinas agendadas passam ''
+     * @param int $wait segundos a esperar por outra sincronização em andamento
      */
-    public function sync_enrolments() {
+    public function sync_enrolments($course_ids = [], $wait = 0) {
         global $wpdb;
         
         // Duas sincronizações ao mesmo tempo poderiam repetir envios
-        if (!$wpdb->get_var("SELECT GET_LOCK('ql_moodle_enrolments', 0)")) {
-            return ['success' => false, 'message' => 'Já há uma sincronização em andamento'];
+        if (!$wpdb->get_var($wpdb->prepare("SELECT GET_LOCK('ql_moodle_enrolments', %d)", $wait))) {
+            return ['success' => false, 'busy' => true, 'message' => 'Já há uma sincronização em andamento'];
         }
         
+        $course_ids = array_filter(array_map('intval', (array) $course_ids));
         $push = QL_Moodle_Push::get_instance();
         $push->start_report();
         
         try {
-            return $this->sync_enrolments_unlocked();
+            return $this->sync_enrolments_unlocked($course_ids);
         } finally {
-            $push->save_report('enrolments');
+            // O relatório é o de todas as trilhas
+            if (!$course_ids) {
+                $push->save_report('enrolments');
+            }
             $wpdb->query("SELECT RELEASE_LOCK('ql_moodle_enrolments')");
         }
     }
     
-    private function sync_enrolments_unlocked() {
+    private function sync_enrolments_unlocked($course_ids) {
         global $wpdb;
         
         // Buscar todos os projetos que têm curso Moodle associado
@@ -2737,6 +2784,7 @@ class QL_Moodle_Integration {
             SELECT p.id as project_id, p.name as project_name, p.moodle_course_id 
             FROM {$wpdb->prefix}ql_projects p 
             WHERE p.moodle_course_id IS NOT NULL AND p.moodle_course_id > 0
+            " . ($course_ids ? 'AND p.moodle_course_id IN (' . implode(',', $course_ids) . ')' : '') . "
             ORDER BY p.id
         ");
         
@@ -2780,7 +2828,7 @@ class QL_Moodle_Integration {
         QL_Project_Authors::get_instance()->ensure_categories();
         
         // A rotina roda a cada 15 minutos: registrar os problemas só quando mudarem
-        if ($stats['errors'] !== get_option('ql_moodle_enrolment_errors', [])) {
+        if (!$course_ids && $stats['errors'] !== get_option('ql_moodle_enrolment_errors', [])) {
             update_option('ql_moodle_enrolment_errors', $stats['errors'], false);
             foreach ($stats['errors'] as $error) {
                 error_log('QL Moodle: ' . $error);
@@ -2994,7 +3042,9 @@ class QL_Moodle_Integration {
             'body' => $post_data,
             'timeout' => 30,
             'headers' => [
-                'User-Agent' => 'Quilombo-Laboratorio-Plugin/1.0'
+                'User-Agent' => 'Quilombo-Laboratorio-Plugin/1.0',
+                // O Moodle não precisa avisar das mudanças que nós mesmos fazemos
+                'X-Quilombo-Lab' => '1'
             ]
         ]);
         

@@ -12,7 +12,8 @@ O que ele faz no Moodle:
   Os papéis valem em cada trilha e no Moodle inteiro (papéis do coletivo). O papel Professor (Guia) passa a poder ser
   atribuído também no Moodle inteiro; nome e permissões dos papéis existentes não mudam.
 - informa ao WordPress quem criou cada trilha, pelo registro de atividades do Moodle. É essa pessoa que responde
-  inicialmente pelo projeto.
+  inicialmente pelo projeto;
+- avisa o WordPress na hora quando uma trilha é criada ou alterada ou quando inscrições, papéis ou grupos mudam. O aviso leva só os números das trilhas, assinados.
 
 ## Instalação manual
 
@@ -21,3 +22,5 @@ Funciona com `$CFG->dbtype` `mysqli` ou `mariadb`.
 1. Copie `local/quilombolab` para a pasta `local/` do Moodle e, com o usuário do servidor web, rode
    `php local/quilombolab/cli/install.php`. O painel do Moodle também serve, mas recusa MariaDB configurado como `mysqli`.
 2. Crie um token para o serviço "Quilombo Lab" e informe-o no WordPress, em Quilombo Lab > Configurações.
+3. Para os avisos imediatos, copie o endereço e a chave que aparecem na página do Moodle no WordPress para
+   Administração do site > Plugins > Plugins locais > Quilombo Lab, no Moodle.

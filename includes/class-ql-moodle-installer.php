@@ -165,7 +165,11 @@ class QL_Moodle_Installer {
         
         $settings = get_option('ql_integration_settings', []);
         $settings = is_array($settings) ? $settings : [];
-        [$code, $output] = $this->execute([$php, $target . '/cli/connect.php'], $moodle, ['QL_MOODLE_TOKEN' => (string) ($settings['moodle_token'] ?? '')]);
+        [$code, $output] = $this->execute([$php, $target . '/cli/connect.php'], $moodle, [
+            'QL_MOODLE_TOKEN' => (string) ($settings['moodle_token'] ?? ''),
+            'QL_NOTICE_URL' => QL_Moodle_Notices::get_url(),
+            'QL_NOTICE_SECRET' => QL_Moodle_Notices::get_secret()
+        ]);
         $result = preg_match('/^QLJSON(\{.*\})$/m', $output, $match) ? json_decode($match[1], true) : null;
         if ($code !== 0 || !is_array($result)) {
             // A resposta pode ter o token: não mostrar quando houver
@@ -176,6 +180,11 @@ class QL_Moodle_Installer {
             __('Serviço "%1$s" com todas as funções necessárias (%2$d acrescentadas)', 'quilombo-lab'),
             sanitize_text_field($result['service']), count($result['added'])
         )];
+        
+        $notice = (int) ($result['notice'] ?? 0);
+        $this->steps[] = $notice === 200
+            ? [true, __('Avisos imediatos do Moodle funcionando', 'quilombo-lab')]
+            : [false, sprintf(__('O Moodle não conseguiu avisar o WordPress (resposta %d). A sincronização continua a cada 15 minutos.', 'quilombo-lab'), $notice)];
         
         if (!empty($result['token'])) {
             $settings['moodle_token'] = sanitize_text_field($result['token']);
@@ -337,6 +346,7 @@ class QL_Moodle_Installer {
                     <input type="text" class="regular-text" name="moodle_path" value="<?php echo esc_attr(get_option(self::PATH_OPTION, '')); ?>" placeholder="<?php echo esc_attr($this->find_moodle() ?: '/var/www/html/moodle'); ?>"></label>
                 <button class="button"><?php echo ($state['status'] ?? '') === 'done' ? esc_html__('Verificar de novo', 'quilombo-lab') : esc_html__('Instalar no Moodle', 'quilombo-lab'); ?></button>
             </form>
+            <?php QL_Moodle_Notices::get_instance()->render(); ?>
         </div>
         <?php
     }

@@ -5,6 +5,12 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.11.0] - 2026-12-24
+
+### Adicionado
+- Avisos imediatos do Moodle: quando uma trilha é criada ou alterada, ou quando mudam nela inscrições, papéis ou grupos, só ela é sincronizada, na hora. A verificação a cada 15 minutos continua
+- Complemento do Moodle 1.2.0: envia os avisos, assinados e sem dados de pessoas, e ganha uma página de configuração para quando o Moodle está em outro servidor
+
 ## [1.10.0] - 2026-12-24
 
 ### Alterado
