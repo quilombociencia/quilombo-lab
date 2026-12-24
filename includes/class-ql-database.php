@@ -140,6 +140,20 @@ class QL_Database {
                 expense_recurring tinyint(1) DEFAULT 0,
                 expense_min decimal(10,2) NULL,
                 expense_max decimal(10,2) NULL,
+                parent_task_id bigint(20) NULL,
+                assigned_instance_id bigint(20) NULL,
+                actions_sequential tinyint(1) DEFAULT 0,
+                work_type varchar(20) DEFAULT '',
+                work_payer varchar(255) NULL,
+                labor_basis varchar(10) DEFAULT 'fixed',
+                hourly_rate decimal(10,2) NULL,
+                labor_cost decimal(10,2) DEFAULT 0,
+                labor_date date NULL,
+                labor_installments int(11) DEFAULT 1,
+                labor_interval varchar(20) DEFAULT 'mensal',
+                labor_recurring tinyint(1) DEFAULT 0,
+                labor_min decimal(10,2) NULL,
+                labor_max decimal(10,2) NULL,
                 color varchar(7) NULL,
                 color_id varchar(20) NULL,
                 tags text,
@@ -150,14 +164,54 @@ class QL_Database {
                 KEY project_id (project_id),
                 KEY board_id (board_id),
                 KEY assigned_user_id (assigned_user_id),
+                KEY parent_task_id (parent_task_id),
                 KEY due_date (due_date)",
             
+            // done e quem fez: ações não são atribuídas a ninguém
+            'ql_task_actions' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                task_id bigint(20) NOT NULL,
+                title varchar(255) NOT NULL,
+                position int(11) DEFAULT 0,
+                done tinyint(1) DEFAULT 0,
+                done_by bigint(20) NULL,
+                done_at datetime NULL,
+                time_entry_id bigint(20) NULL,
+                created_by bigint(20) NULL,
+                created_at datetime NULL,
+                PRIMARY KEY  (id),
+                KEY task_id (task_id)",
+            
+            // resumed_at em UTC; open_key (tarefa-pessoa) só enquanto o cronômetro está aberto
+            'ql_time_entries' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                task_id bigint(20) NOT NULL,
+                project_id bigint(20) NOT NULL,
+                user_id bigint(20) NOT NULL,
+                work_date date NOT NULL,
+                started_at datetime NULL,
+                resumed_at datetime NULL,
+                ended_at datetime NULL,
+                seconds int(11) NOT NULL DEFAULT 0,
+                status varchar(10) NOT NULL DEFAULT 'done',
+                source varchar(10) NOT NULL DEFAULT 'manual',
+                work_type varchar(20) NOT NULL DEFAULT '',
+                description text,
+                open_key varchar(45) NULL,
+                created_at datetime NULL,
+                updated_at datetime NULL,
+                PRIMARY KEY  (id),
+                UNIQUE KEY open_key (open_key),
+                KEY task_id (task_id),
+                KEY user_date (user_id,work_date),
+                KEY project_date (project_id,work_date)",
+            
+            // kind: 'task' para as despesas da tarefa, 'labor' para o trabalho remunerado
             'ql_task_expenses' => "id bigint(20) NOT NULL AUTO_INCREMENT,
                 task_id bigint(20) NOT NULL,
+                kind varchar(10) NOT NULL DEFAULT 'task',
                 installment int(11) NOT NULL DEFAULT 1,
                 gc_lancamento_id bigint(20) NOT NULL,
                 PRIMARY KEY  (id),
-                UNIQUE KEY task_installment (task_id,installment),
+                UNIQUE KEY task_kind_installment (task_id,kind,installment),
                 KEY gc_lancamento_id (gc_lancamento_id)",
             
             'ql_task_activities' => "id bigint(20) NOT NULL AUTO_INCREMENT,
@@ -238,7 +292,7 @@ class QL_Database {
     
     /**
      * Criar ou completar as tabelas e ajustar os dados existentes.
-     * Só acrescenta tabelas, colunas e índices; não remove nenhuma coluna.
+     * Não remove nenhuma tabela nem coluna.
      *
      * @throws Exception se alguma coluna esperada não existir ao final
      */
@@ -255,6 +309,11 @@ class QL_Database {
         $missing = self::get_missing_columns();
         if ($missing) {
             throw new Exception('Colunas ausentes após a migração: ' . implode(', ', $missing));
+        }
+        
+        // A chave antiga não deixava a tarefa ter despesas e trabalho remunerado ao mesmo tempo
+        if ($wpdb->get_results("SHOW INDEX FROM {$wpdb->prefix}ql_task_expenses WHERE Key_name = 'task_installment'")) {
+            $wpdb->query("ALTER TABLE {$wpdb->prefix}ql_task_expenses DROP INDEX task_installment");
         }
         
         self::backfill_data();
@@ -307,8 +366,8 @@ class QL_Database {
         
         // A despesa ficava na própria tarefa, quando era uma só
         $wpdb->query(
-            "INSERT IGNORE INTO {$p}ql_task_expenses (task_id, installment, gc_lancamento_id)
-             SELECT id, 1, gc_lancamento_id FROM {$p}ql_tasks WHERE gc_lancamento_id > 0"
+            "INSERT IGNORE INTO {$p}ql_task_expenses (task_id, kind, installment, gc_lancamento_id)
+             SELECT id, 'task', 1, gc_lancamento_id FROM {$p}ql_tasks WHERE gc_lancamento_id > 0"
         );
         
         $wpdb->query("UPDATE {$p}ql_projects SET status = 'active' WHERE (status IS NULL OR status = '') AND gc_projeto_id IS NOT NULL");

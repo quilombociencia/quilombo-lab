@@ -80,14 +80,14 @@ class QL_Task {
             'creator_id' => get_current_user_id()
         ];
         
-        foreach (['board_id', 'project_id', 'position'] as $field) {
+        foreach (['board_id', 'project_id', 'position', 'parent_task_id'] as $field) {
             if (isset($data[$field])) {
                 $task_data[$field] = intval($data[$field]);
             }
         }
         
         // Campos vazios ficam com o padrão definido na tabela
-        foreach ($this->prepare_fields($data) as $field => $value) {
+        foreach ($this->with_labor_cost($this->prepare_fields($data)) as $field => $value) {
             if ($value !== null && $value !== '') {
                 $task_data[$field] = $value;
             }
@@ -105,6 +105,38 @@ class QL_Task {
         do_action('ql_task_created', $task_id, $task_data);
         
         return $task_id;
+    }
+    
+    /**
+     * Pago por hora, o trabalho custa o valor da hora vezes as horas estimadas. Por hora não há recorrência
+     * sem data para terminar: o total depende das horas
+     */
+    private function with_labor_cost($fields, $current = []) {
+        $task = $fields + $current;
+        if (($task['labor_basis'] ?? 'fixed') !== 'hour') {
+            return $fields;
+        }
+        foreach (['labor_basis', 'hourly_rate', 'estimated_hours'] as $field) {
+            if (array_key_exists($field, $fields) && $fields[$field] != ($current[$field] ?? null)) {
+                $fields['labor_cost'] = round((float) ($task['hourly_rate'] ?? 0) * (float) ($task['estimated_hours'] ?? 0), 2);
+                $fields['labor_recurring'] = 0;
+                return $fields;
+            }
+        }
+        // O valor calculado, ou ajustado às horas efetivas, não vem do formulário
+        unset($fields['labor_cost']);
+        return $fields;
+    }
+    
+    /**
+     * Trocar a previsão pelo valor das horas efetivas
+     */
+    public function adjust_labor_cost($task_id) {
+        $task = $this->get_by_id($task_id);
+        if (!$task || $task['work_type'] !== 'direct' || $task['labor_basis'] !== 'hour' || $task['actual_hours'] <= 0) {
+            return new WP_Error('not_hourly', 'A tarefa não é remunerada por hora ou não tem horas registradas');
+        }
+        return $this->update($task_id, ['labor_cost' => round($task['hourly_rate'] * $task['actual_hours'], 2)], true);
     }
     
     /**
@@ -153,12 +185,30 @@ class QL_Task {
             'expense_max' => function($value) {
                 return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
             },
+            'assigned_instance_id' => 'absint',
+            'actions_sequential' => function($value) {
+                return $value ? 1 : 0;
+            },
+            'work_type' => function($value) {
+                return isset(QL_Work::get_work_types()[$value]) ? $value : '';
+            },
+            'work_payer' => 'sanitize_text_field',
+            'labor_basis' => function($value) {
+                return $value === 'hour' ? 'hour' : 'fixed';
+            },
             'color' => 'sanitize_hex_color',
             'color_id' => 'sanitize_key',
             'tags' => 'sanitize_text_field',
             'reference' => 'sanitize_text_field'
         ];
-        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'expense_date', 'color'];
+        // O trabalho remunerado se paga do mesmo jeito que as despesas da tarefa
+        foreach (['date', 'installments', 'interval', 'recurring', 'min', 'max'] as $field) {
+            $sanitizers["labor_$field"] = $sanitizers["expense_$field"];
+        }
+        $sanitizers['labor_cost'] = $sanitizers['hourly_rate'] = function($value) {
+            return is_numeric($value) && $value > 0 ? round((float) $value, 2) : 0;
+        };
+        $nullable = ['assigned_user_id', 'assigned_instance_id', 'owner_id', 'start_date', 'due_date', 'expense_date', 'labor_date', 'color'];
         
         $fields = [];
         foreach ($sanitizers as $field => $sanitizer) {
@@ -211,13 +261,17 @@ class QL_Task {
                     c.name as column_name,
                     c.color as column_color,
                     b.name as board_name,
-                    p.name as project_name
+                    p.name as project_name,
+                    i.name as assigned_instance_name,
+                    parent.title as parent_title
              FROM {$this->table_name} t
              LEFT JOIN {$wpdb->users} u1 ON t.creator_id = u1.ID
              LEFT JOIN {$wpdb->users} u2 ON t.assigned_user_id = u2.ID
              LEFT JOIN {$wpdb->prefix}ql_columns c ON t.column_id = c.id
              LEFT JOIN {$wpdb->prefix}ql_boards b ON t.board_id = b.id
              LEFT JOIN {$wpdb->prefix}ql_projects p ON t.project_id = p.id
+             LEFT JOIN {$wpdb->prefix}ql_instances i ON t.assigned_instance_id = i.id
+             LEFT JOIN {$this->table_name} parent ON t.parent_task_id = parent.id
              WHERE t.id = %d",
             $task_id
         ), ARRAY_A);
@@ -229,8 +283,7 @@ class QL_Task {
         // Nome usado pelos formulários de tarefa
         $task['assignee_id'] = $task['assigned_user_id'];
         
-        // Funcionalidade de subtarefas temporariamente desabilitada
-        $task['subtasks'] = [];
+        $task['subtasks'] = $this->get_subtasks($task_id);
         
         // Adicionar atividades recentes
         $task['activities'] = $this->get_task_activities($task_id, 10);
@@ -257,7 +310,7 @@ class QL_Task {
              LEFT JOIN {$wpdb->users} u1 ON t.creator_id = u1.ID
              LEFT JOIN {$wpdb->users} u2 ON t.assigned_user_id = u2.ID
              LEFT JOIN {$wpdb->prefix}ql_columns c ON t.column_id = c.id
-             WHERE 1=0
+             WHERE t.parent_task_id = %d
              ORDER BY t.position ASC, t.created_at ASC",
             $parent_task_id
         ), ARRAY_A);
@@ -297,16 +350,40 @@ class QL_Task {
     }
     
     /**
-     * Criar subtarefa - Temporariamente desabilitado
+     * Uma subtarefa é uma tarefa dentro de outra, no mesmo quadro, e não se divide de novo:
+     * o que ela tem são ações
      */
     public function create_subtask($parent_task_id, $data) {
-        return new WP_Error('feature_disabled', 'Funcionalidade temporariamente desabilitada');
+        $parent = $this->get_by_id($parent_task_id);
+        if (!$parent) {
+            return new WP_Error('task_not_found', 'Tarefa não encontrada');
+        }
+        if ($parent['parent_task_id']) {
+            return new WP_Error('nested_subtask', 'Uma subtarefa não tem subtarefas. Divida-a em ações');
+        }
+        
+        // Começa no início do quadro, mesmo que a tarefa já tenha andado
+        $column_id = $this->get_first_column($parent['board_id']) ?: $parent['column_id'];
+        return $this->create(array_intersect_key($data, array_flip(['title', 'description', 'assigned_user_id', 'assigned_instance_id', 'estimated_hours', 'due_date', 'priority'])) + [
+            'parent_task_id' => $parent['id'],
+            'column_id' => $column_id,
+            'board_id' => $parent['board_id'],
+            'project_id' => $parent['project_id'],
+            'work_type' => $parent['work_type'] === 'direct' ? '' : $parent['work_type']
+        ]);
+    }
+    
+    public function get_first_column($board_id) {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}ql_columns WHERE board_id = %d ORDER BY position, id LIMIT 1", $board_id
+        ));
     }
     
     /**
      * Atualizar tarefa
      */
-    public function update($task_id, $data) {
+    public function update($task_id, $data, $keep_labor_cost = false) {
         global $wpdb;
         
         // Verificar se tarefa existe
@@ -321,6 +398,9 @@ class QL_Task {
         }
         
         $update_data = $this->prepare_fields($data);
+        if (!$keep_labor_cost) {
+            $update_data = $this->with_labor_cost($update_data, $existing_task);
+        }
         $old_values = array_intersect_key($existing_task, $update_data);
         
         if (empty($update_data)) {
@@ -513,7 +593,15 @@ class QL_Task {
             return new WP_Error('insufficient_permissions', 'Sem permissão para excluir esta tarefa');
         }
         
-        foreach (['ql_attachments', 'ql_task_activities'] as $table) {
+        // As horas são o registro do trabalho das pessoas
+        if (QL_Work::has_entries($task_id)) {
+            return new WP_Error('has_hours', 'A tarefa tem horas registradas e não pode ser excluída. Mude o estado para Fechada');
+        }
+        
+        // As subtarefas continuam, como tarefas
+        $wpdb->update($this->table_name, ['parent_task_id' => null], ['parent_task_id' => $task_id]);
+        
+        foreach (['ql_attachments', 'ql_task_activities', 'ql_task_actions'] as $table) {
             $wpdb->delete($wpdb->prefix . $table, ['task_id' => $task_id], ['%d']);
         }
         
@@ -535,10 +623,15 @@ class QL_Task {
         $tasks = $wpdb->get_results($wpdb->prepare(
             "SELECT t.*, 
                     u1.display_name as creator_name,
-                    u2.display_name as assigned_user_name
+                    COALESCE(u2.display_name, i.name) as assigned_user_name,
+                    parent.title as parent_title,
+                    (SELECT COUNT(*) FROM {$this->table_name} s WHERE s.parent_task_id = t.id) as subtask_count,
+                    (SELECT COUNT(*) FROM {$this->table_name} s WHERE s.parent_task_id = t.id AND s.status IN ('completed', 'closed')) as subtasks_done
              FROM {$this->table_name} t
              LEFT JOIN {$wpdb->users} u1 ON t.creator_id = u1.ID
              LEFT JOIN {$wpdb->users} u2 ON t.assigned_user_id = u2.ID
+             LEFT JOIN {$wpdb->prefix}ql_instances i ON t.assigned_instance_id = i.id
+             LEFT JOIN {$this->table_name} parent ON t.parent_task_id = parent.id
              WHERE t.column_id = %d
              ORDER BY t.position ASC, t.created_at DESC",
             $column_id
@@ -589,12 +682,12 @@ class QL_Task {
     }
     
     /**
-     * Excluir as tarefas de um quadro, com seus anexos e atividades
+     * Excluir as tarefas de um quadro, com seus anexos, ações e atividades. As horas registradas ficam
      */
     public function delete_by_board($board_id) {
         global $wpdb;
         
-        foreach (['ql_attachments', 'ql_task_activities'] as $table) {
+        foreach (['ql_attachments', 'ql_task_activities', 'ql_task_actions'] as $table) {
             $wpdb->query($wpdb->prepare(
                 "DELETE x FROM {$wpdb->prefix}{$table} x
                  JOIN {$this->table_name} t ON t.id = x.task_id

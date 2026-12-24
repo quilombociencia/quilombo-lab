@@ -497,26 +497,60 @@ class QL_GC_Integration {
             return;
         }
         
+        $this->sync_expenses($task, 'task', $changes, $old);
+        $this->sync_expenses($this->get_labor_as_expense($task), 'labor', $changes, $old);
+    }
+    
+    /**
+     * O trabalho remunerado pelo projeto é outra despesa da mesma tarefa, com valor, datas e forma de
+     * pagamento próprios. Voluntário ou pago por fora, não custa nada ao fundo
+     */
+    private function get_labor_as_expense($task) {
+        $labor = clone $task;
+        $labor->estimated_cost = $task->work_type === 'direct' ? $task->labor_cost : 0;
+        foreach (['date', 'installments', 'interval', 'recurring', 'min', 'max'] as $field) {
+            $labor->{"expense_$field"} = $task->{"labor_$field"};
+        }
+        return $labor;
+    }
+    
+    /**
+     * @param string $kind 'task' ou 'labor'. As mudanças do trabalho têm outros nomes de campo
+     */
+    private function sync_expenses($task, $kind, $changes, $old) {
+        global $wpdb;
+        
+        $task->expense_kind = $kind;
+        
         if ($task->expense_recurring && !method_exists('GC_Lancamento', 'estimativa')) {
             $this->log_expense($task->id, 'Despesa recorrente não lançada: requer a Gestão Coletiva 2.4.0');
             return;
         }
         
-        $changed = function($field) use ($changes, $old) {
-            return is_array($changes) && array_key_exists($field, $changes) && $changes[$field] != ($old[$field] ?? null);
+        $changed = function($field) use ($changes, $old, $kind) {
+            $fields = [$field];
+            if ($kind === 'labor') {
+                $fields = $field === 'estimated_cost' ? ['labor_cost', 'work_type'] : [str_replace('expense_', 'labor_', $field)];
+            }
+            foreach ($fields as $name) {
+                if (is_array($changes) && array_key_exists($name, $changes) && $changes[$name] != ($old[$name] ?? null)) {
+                    return true;
+                }
+            }
+            return false;
         };
         $new_values = $changed('estimated_cost') || $changed('expense_installments') || $changed('expense_recurring');
         $new_dates = $new_values || $changed('expense_date') || $changed('expense_interval')
             || (!$task->expense_date && $changed('due_date'));
         
         if ($task->estimated_cost <= 0 || !$task->expense_recurring) {
-            $stopped = $this->stop_recurring_expense($task->id);
+            $stopped = $this->stop_recurring_expense($task->id, $kind);
             if ($stopped) {
                 $this->log_expense($task->id, 'Despesa recorrente cancelada na Gestão Coletiva. O que já foi pago fica');
             }
         }
         
-        $expenses = $this->get_task_expenses($task->id);
+        $expenses = $this->get_task_expenses($task->id, $kind);
         $forecast = array_filter($expenses, function($expense) {
             return $expense->estado === 'previsto';
         });
@@ -602,13 +636,14 @@ class QL_GC_Integration {
                     'valor' => $installment['value'],
                     'data_prevista' => $installment['date'],
                     'descricao_curta' => $this->expense_description($task),
-                    'descricao_detalhada' => sprintf('Custo previsto da tarefa #%d do Laboratório.', $task->id),
+                    'descricao_detalhada' => sprintf($kind === 'labor' ? 'Trabalho remunerado na tarefa #%d do Laboratório.' : 'Custo previsto da tarefa #%d do Laboratório.', $task->id),
                     // Ver ou cancelar as parcelas juntas, na Gestão Coletiva
                     'lancamento_pai_id' => $total > 1 ? $root_id : null
                 ] + $position);
                 if (!is_wp_error($result)) {
                     $wpdb->replace($wpdb->prefix . 'ql_task_expenses', [
                         'task_id' => $task->id,
+                        'kind' => $kind,
                         'installment' => $number,
                         'gc_lancamento_id' => $result
                     ]);
@@ -650,7 +685,7 @@ class QL_GC_Integration {
         $new_date = $changed('expense_date') || (!$task->expense_date && $changed('due_date'));
         $date = $task->expense_date ?: $task->due_date;
         
-        $links = $this->get_recurring_expenses($task->id);
+        $links = $this->get_recurring_expenses($task->id, $task->expense_kind);
         $current = current(array_filter($links, function($link) {
             return $link->recorrencia_ativa && !in_array($link->estado, ['cancelado', 'expirado'], true);
         }));
@@ -698,7 +733,7 @@ class QL_GC_Integration {
             
             // Outro intervalo é outra série, que começa quando viria o próximo pagamento
             $date = $expense->data_proxima_recorrencia ?: $date;
-            $this->stop_recurring_expense($task->id);
+            $this->stop_recurring_expense($task->id, $task->expense_kind);
         } elseif ($links && !$new_values && !$changed('expense_interval')) {
             // Cancelada na Gestão Coletiva: só volta se o custo ou o intervalo mudarem
             return;
@@ -713,7 +748,7 @@ class QL_GC_Integration {
             'recorrencia' => $task->expense_interval,
             'data_prevista' => $date,
             'descricao_curta' => $this->expense_description($task),
-            'descricao_detalhada' => sprintf('Custo recorrente da tarefa #%d do Laboratório.', $task->id)
+            'descricao_detalhada' => sprintf($task->expense_kind === 'labor' ? 'Trabalho remunerado na tarefa #%d do Laboratório.' : 'Custo recorrente da tarefa #%d do Laboratório.', $task->id)
         ]);
         if (is_wp_error($result)) {
             $this->log_expense($task->id, 'Despesa não lançada: ' . $result->get_error_message());
@@ -723,6 +758,7 @@ class QL_GC_Integration {
         // As parcelas têm números a partir de 1; cada recorrência, um número abaixo da anterior
         $wpdb->insert($wpdb->prefix . 'ql_task_expenses', [
             'task_id' => $task->id,
+            'kind' => $task->expense_kind,
             'installment' => $links ? min(array_keys($links)) - 1 : 0,
             'gc_lancamento_id' => $result
         ]);
@@ -730,9 +766,9 @@ class QL_GC_Integration {
     }
     
     /** Cancela a recorrência da tarefa e o que dela ainda está previsto */
-    private function stop_recurring_expense($task_id) {
+    private function stop_recurring_expense($task_id, $kind) {
         $stopped = false;
-        foreach ($this->get_recurring_expenses($task_id) as $link) {
+        foreach ($this->get_recurring_expenses($task_id, $kind) as $link) {
             if ($link->recorrencia_ativa) {
                 GC_Lancamento::cancelar_recorrencia($link->id);
                 $stopped = true;
@@ -786,20 +822,20 @@ class QL_GC_Integration {
     }
     
     /** Pagamento único ou parcelas da tarefa, por número */
-    private function get_task_expenses($task_id) {
-        return array_filter($this->get_linked_expenses($task_id), function($number) {
+    private function get_task_expenses($task_id, $kind) {
+        return array_filter($this->get_linked_expenses($task_id, $kind), function($number) {
             return $number > 0;
         }, ARRAY_FILTER_USE_KEY);
     }
     
     /** Primeiro lançamento de cada recorrência que a tarefa já teve */
-    private function get_recurring_expenses($task_id) {
-        return array_filter($this->get_linked_expenses($task_id), function($number) {
+    private function get_recurring_expenses($task_id, $kind) {
+        return array_filter($this->get_linked_expenses($task_id, $kind), function($number) {
             return $number <= 0;
         }, ARRAY_FILTER_USE_KEY);
     }
     
-    private function get_linked_expenses($task_id) {
+    private function get_linked_expenses($task_id, $kind) {
         global $wpdb;
         
         $expenses = [];
@@ -807,8 +843,8 @@ class QL_GC_Integration {
             "SELECT e.installment, l.id, l.estado, l.valor, l.recorrencia_ativa, l.lancamento_pai_id
              FROM {$wpdb->prefix}ql_task_expenses e
              JOIN {$wpdb->prefix}gc_lancamentos l ON l.id = e.gc_lancamento_id
-             WHERE e.task_id = %d ORDER BY e.installment",
-            $task_id
+             WHERE e.task_id = %d AND e.kind = %s ORDER BY e.installment",
+            $task_id, $kind
         )) as $expense) {
             $expenses[(int) $expense->installment] = $expense;
         }
@@ -817,7 +853,7 @@ class QL_GC_Integration {
     
     /** A descrição da Gestão Coletiva aceita até 255 caracteres */
     private function expense_description($task) {
-        return mb_substr('Tarefa: ' . $task->title, 0, 255);
+        return mb_substr(($task->expense_kind === 'labor' ? 'Trabalho: ' : 'Tarefa: ') . $task->title, 0, 255);
     }
     
     private function log_expense($task_id, $message) {
@@ -834,10 +870,12 @@ class QL_GC_Integration {
             return;
         }
         
-        $this->stop_recurring_expense($task_id);
-        foreach ($this->get_task_expenses($task_id) as $expense) {
-            if ($expense->estado === 'previsto') {
-                GC_Lancamento::atualizar_estado($expense->id, 'cancelado');
+        foreach (['task', 'labor'] as $kind) {
+            $this->stop_recurring_expense($task_id, $kind);
+            foreach ($this->get_task_expenses($task_id, $kind) as $expense) {
+                if ($expense->estado === 'previsto') {
+                    GC_Lancamento::atualizar_estado($expense->id, 'cancelado');
+                }
             }
         }
         $wpdb->delete($wpdb->prefix . 'ql_task_expenses', ['task_id' => $task_id]);

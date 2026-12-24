@@ -128,13 +128,14 @@
                 <div id="ql-final-edit-modal" class="ql-final-modal">
                     <div class="ql-final-content" style="width: 800px;">
                         <div class="ql-final-header">
-                            <h2 class="ql-final-title">✏️ Editar Tarefa #${taskData.id}</h2>
+                            <h2 class="ql-final-title">✏️ Editar ${taskData.parent_task_id ? 'Subtarefa' : 'Tarefa'} #${taskData.id}</h2>
                             <button class="ql-final-close" onclick="QLFinalModals.closeModal()">&times;</button>
                         </div>
                         <div class="ql-final-body">
                             <form id="ql-final-edit-form">
                                 <div class="ql-final-section">
                                     <h3>📋 Informações Básicas</h3>
+                                    ${taskData.parent_title ? '<p>Parte da tarefa: <strong>' + this.escapeHtml(taskData.parent_title) + '</strong></p>' : ''}
                                     <div class="ql-final-field">
                                         <label>Título *</label>
                                         <input type="text" name="title" value="${this.escapeHtml(taskData.title || '')}" required>
@@ -175,10 +176,15 @@
                                         </div>
                                         <div class="ql-final-col">
                                             <label>Horas Estimadas</label>
-                                            <input type="number" name="estimated_hours" value="${taskData.estimated_hours || ''}" step="0.5" min="0">
+                                            <input type="number" name="estimated_hours" value="${parseFloat(taskData.estimated_hours) || ''}" step="0.25" min="0">
                                         </div>
                                     </div>
-                                    ${this.expenseFields(taskData)}
+                                    ${this.assigneeField(taskData)}
+                                </div>
+                                ${this.workFields(taskData)}
+                                <div class="ql-final-section">
+                                    <h3>🧾 Outras despesas da tarefa</h3>
+                                    ${this.payFields('expense', taskData)}
                                 </div>
                                 
                                 <div class="ql-final-meta">
@@ -187,6 +193,7 @@
                                     <strong>Atualizada em:</strong> ${this.formatDate(taskData.updated_at)}
                                 </div>
                             </form>
+                            <div class="ql-final-work"></div>
                         </div>
                         <div class="ql-final-footer">
                             <button type="button" class="ql-final-btn danger" onclick="QLFinalModals.deleteTask('${taskData.id}')">
@@ -211,6 +218,10 @@
             
             // Adicionar eventos do modal
             this.attachModalEvents();
+            this.loadAssignees({task_id: taskData.id});
+            if (window.qlLoadWork) {
+                qlLoadWork(taskData.id, $('.ql-final-work'));
+            }
             
             // Focar no campo título
             setTimeout(function() {
@@ -281,12 +292,24 @@
                                             </select>
                                         </div>
                                     </div>
-                                    <div class="ql-final-field">
-                                        <label>Data Limite (opcional)</label>
-                                        <input type="date" name="due_date">
+                                    <div class="ql-final-row">
+                                        <div class="ql-final-col">
+                                            <label>Data Limite (opcional)</label>
+                                            <input type="date" name="due_date">
+                                        </div>
+                                        <div class="ql-final-col">
+                                            <label>Horas Estimadas</label>
+                                            <input type="number" name="estimated_hours" step="0.25" min="0">
+                                        </div>
                                     </div>
-                                    ${this.expenseFields({})}
+                                    ${this.assigneeField({})}
                                 </div>
+                                ${this.workFields({work_type: 'voluntary'})}
+                                <div class="ql-final-section">
+                                    <h3>🧾 Outras despesas da tarefa</h3>
+                                    ${this.payFields('expense', {})}
+                                </div>
+                                <p style="color: #50575e;">Ações, subtarefas e registro de horas ficam disponíveis ao abrir a tarefa criada.</p>
                             </form>
                         </div>
                         <div class="ql-final-footer">
@@ -309,6 +332,7 @@
             
             // Adicionar eventos do modal
             this.attachModalEvents();
+            this.loadAssignees({column_id: columnId});
             
             // Focar no campo título
             setTimeout(function() {
@@ -491,119 +515,250 @@
             }
         },
         
-        // Custo da tarefa e como ele será pago: cada parcela vira uma despesa prevista na Gestão Coletiva
-        expenseFields: function(task) {
+        assigneeField: function(task) {
+            var value = parseInt(task.assigned_user_id, 10) ? 'u:' + task.assigned_user_id
+                : (parseInt(task.assigned_instance_id, 10) ? 'i:' + task.assigned_instance_id : '');
+            var name = task.assigned_user_name || task.assigned_instance_name || '';
+            return `
+                <div class="ql-final-field">
+                    <label>Com quem está (pessoa ou instância)</label>
+                    <select name="assignee">
+                        <option value="">Sem responsável</option>
+                        ${value ? '<option value="' + this.escapeHtml(value) + '" selected>' + this.escapeHtml(name || value) + '</option>' : ''}
+                    </select>
+                </div>
+            `;
+        },
+        
+        // Pessoas e instâncias do projeto. Quem já está atribuído fica escolhido
+        loadAssignees: function(where) {
+            var $select = $('#ql-final-edit-form, #ql-final-create-form').find('[name=assignee]');
+            $.post(ql_admin.ajax_url, $.extend({action: 'ql_task_people', nonce: ql_admin.nonce}, where), function(response) {
+                if (!response || !response.success) {
+                    return;
+                }
+                $.each({people: 'Pessoas', instances: 'Instâncias'}, function(key, label) {
+                    var $group = $('<optgroup>').attr('label', label);
+                    $.each(response.data[key], function(value, name) {
+                        if (!$select.find('option').filter(function() { return this.value === value; }).length) {
+                            $('<option>').val(value).text(name).appendTo($group);
+                        }
+                    });
+                    if ($group.children().length) {
+                        $group.appendTo($select);
+                    }
+                });
+            }, 'json');
+        },
+        
+        // Voluntário, pago por fora ou pago pelo projeto. Só o último gera despesa prevista
+        workFields: function(task) {
             var option = function(value, label, current) {
                 return '<option value="' + value + '"' + (current === value ? ' selected' : '') + '>' + label + '</option>';
             };
-            var interval = task.expense_interval || 'mensal';
-            var installments = parseInt(task.expense_installments, 10) || 1;
-            var mode = parseInt(task.expense_recurring, 10) ? 'recurring' : (installments > 1 ? 'installments' : 'single');
+            var type = task.work_type || '';
+            var basis = task.labor_basis || 'fixed';
             return `
-                <div class="ql-final-row">
-                    <div class="ql-final-col">
-                        <label class="ql-expense-cost-label">Custo em R$ (opcional)</label>
-                        <input type="number" name="estimated_cost" value="${parseFloat(task.estimated_cost) || ''}" step="0.01" min="0">
-                    </div>
-                    <div class="ql-final-col">
-                        <label class="ql-expense-date-label">Data da despesa</label>
-                        <input type="date" name="expense_date" value="${task.expense_date || ''}">
-                    </div>
-                </div>
-                <div class="ql-final-row">
-                    <div class="ql-final-col">
-                        <label>Forma de pagamento</label>
-                        <select name="expense_mode">
-                            ${option('single', 'Pagamento único', mode)}${option('installments', 'Parcelado', mode)}${option('recurring', 'Recorrente, sem data para terminar', mode)}
+                <div class="ql-final-section">
+                    <h3>🤝 Trabalho</h3>
+                    <div class="ql-final-field">
+                        <label>O trabalho nesta tarefa é</label>
+                        <select name="work_type">
+                            ${type ? '' : option('', 'Não informado', '')}${option('voluntary', 'Voluntário', type)}${option('indirect', 'Remunerado indiretamente (bolsa, emprego, outra organização)', type)}${option('direct', 'Remunerado diretamente pelo projeto', type)}
                         </select>
                     </div>
-                    <div class="ql-final-col" data-expense-mode="installments recurring">
-                        <label>Intervalo entre os pagamentos</label>
-                        <select name="expense_interval">
-                            ${option('mensal', 'Mensal', interval)}${option('trimestral', 'Trimestral', interval)}${option('anual', 'Anual', interval)}
-                        </select>
-                    </div>
-                </div>
-                <div data-expense-mode="installments">
-                    <div class="ql-final-row">
-                        <div class="ql-final-col">
-                            <label>Número de parcelas</label>
-                            <input type="number" name="expense_installments" value="${Math.max(2, installments)}" step="1" min="2" max="60">
+                    <div data-work-type="indirect">
+                        <div class="ql-final-field">
+                            <label>Quem remunera (opcional)</label>
+                            <input type="text" name="work_payer" maxlength="255" value="${this.escapeHtml(task.work_payer || '').replace(/"/g, '&quot;')}">
+                            <p style="color: #50575e;">Não gera despesa no projeto.</p>
                         </div>
                     </div>
+                    <div data-work-type="direct">
+                        <div class="ql-final-row">
+                            <div class="ql-final-col">
+                                <label>Remuneração</label>
+                                <select name="labor_basis">
+                                    ${option('fixed', 'Valor combinado', basis)}${option('hour', 'Por hora trabalhada', basis)}
+                                </select>
+                            </div>
+                            <div class="ql-final-col">
+                                <div data-labor-basis="hour">
+                                    <label>Valor da hora, em R$</label>
+                                    <input type="number" name="hourly_rate" value="${parseFloat(task.hourly_rate) || ''}" step="0.01" min="0">
+                                </div>
+                            </div>
+                        </div>
+                        ${this.payFields('labor', task)}
+                    </div>
                 </div>
-                <div data-expense-mode="recurring"><div class="ql-final-row">
-                    <div class="ql-final-col">
-                        <label>Estimativa mínima em R$, se varia</label>
-                        <input type="number" name="expense_min" value="${parseFloat(task.expense_min) || ''}" step="0.01" min="0">
+            `;
+        },
+        
+        // Valor e forma de pagamento, das despesas da tarefa ('expense') ou do trabalho remunerado ('labor')
+        payFields: function(kind, task) {
+            var option = function(value, label, current) {
+                return '<option value="' + value + '"' + (current === value ? ' selected' : '') + '>' + label + '</option>';
+            };
+            var cost = kind === 'labor' ? 'labor_cost' : 'estimated_cost';
+            var get = function(field) { return task[kind + '_' + field]; };
+            var interval = get('interval') || 'mensal';
+            var installments = parseInt(get('installments'), 10) || 1;
+            var mode = parseInt(get('recurring'), 10) ? 'recurring' : (installments > 1 ? 'installments' : 'single');
+            return `
+                <div data-pay="${kind}">
+                    <div class="ql-final-row">
+                        <div class="ql-final-col">
+                            <label class="ql-pay-cost-label"></label>
+                            <input type="number" name="${cost}" value="${parseFloat(task[cost]) || ''}" step="0.01" min="0">
+                        </div>
+                        <div class="ql-final-col">
+                            <label class="ql-pay-date-label"></label>
+                            <input type="date" name="${kind}_date" value="${get('date') || ''}">
+                        </div>
                     </div>
-                    <div class="ql-final-col">
-                        <label>Estimativa máxima em R$, se varia</label>
-                        <input type="number" name="expense_max" value="${parseFloat(task.expense_max) || ''}" step="0.01" min="0">
+                    <div class="ql-final-row">
+                        <div class="ql-final-col">
+                            <label>Forma de pagamento</label>
+                            <select name="${kind}_mode">
+                                ${option('single', 'Pagamento único', mode)}${option('installments', 'Parcelado', mode)}${option('recurring', 'Recorrente, sem data para terminar', mode)}
+                            </select>
+                        </div>
+                        <div class="ql-final-col">
+                            <div data-pay-mode="installments recurring">
+                                <label>Intervalo entre os pagamentos</label>
+                                <select name="${kind}_interval">
+                                    ${option('mensal', 'Mensal', interval)}${option('trimestral', 'Trimestral', interval)}${option('anual', 'Anual', interval)}
+                                </select>
+                            </div>
+                        </div>
                     </div>
-                </div></div>
-                <p class="ql-expense-summary" aria-live="polite" style="margin: 0 0 15px; color: #50575e;"></p>
+                    <div data-pay-mode="installments">
+                        <div class="ql-final-row">
+                            <div class="ql-final-col">
+                                <label>Número de parcelas</label>
+                                <input type="number" name="${kind}_installments" value="${Math.max(2, installments)}" step="1" min="2" max="60">
+                            </div>
+                        </div>
+                    </div>
+                    <div data-pay-mode="recurring">
+                        <div class="ql-final-row">
+                            <div class="ql-final-col">
+                                <label>Estimativa mínima em R$, se varia</label>
+                                <input type="number" name="${kind}_min" value="${parseFloat(get('min')) || ''}" step="0.01" min="0">
+                            </div>
+                            <div class="ql-final-col">
+                                <label>Estimativa máxima em R$, se varia</label>
+                                <input type="number" name="${kind}_max" value="${parseFloat(get('max')) || ''}" step="0.01" min="0">
+                            </div>
+                        </div>
+                    </div>
+                    <p class="ql-pay-summary" aria-live="polite" style="margin: 0 0 15px; color: #50575e;"></p>
+                </div>
             `;
         },
         
         // Mensagem se a estimativa não faz sentido; vazio se está certa
-        expenseError: function($form) {
+        payError: function($form, kind) {
             var number = function(name) {
                 return parseFloat($form.find('[name=' + name + ']').val()) || 0;
             };
-            var cost = number('estimated_cost');
-            if ($form.find('[name=expense_mode]').val() !== 'recurring' || !cost) {
+            var cost = number(kind === 'labor' ? 'labor_cost' : 'estimated_cost');
+            if ($form.find('[name=' + kind + '_mode]').val() !== 'recurring' || !cost
+                || (kind === 'labor' && $form.find('[name=work_type]').val() !== 'direct')) {
                 return '';
             }
-            return (number('expense_min') && number('expense_min') > cost) || (number('expense_max') && number('expense_max') < cost)
+            var min = number(kind + '_min');
+            var max = number(kind + '_max');
+            return (min && min > cost) || (max && max < cost)
                 ? 'O valor esperado precisa ficar entre a estimativa mínima e a máxima'
                 : '';
         },
         
+        expenseError: function($form) {
+            return this.payError($form, 'labor') || this.payError($form, 'expense');
+        },
+        
         updateExpenseSummary: function() {
+            var self = this;
             var $form = $('#ql-final-edit-form, #ql-final-create-form');
-            var mode = $form.find('[name=expense_mode]').val();
+            var type = $form.find('[name=work_type]').val();
+            var hourly = $form.find('[name=labor_basis]').val() === 'hour';
+            
+            $form.find('[data-work-type]').each(function() {
+                $(this).toggle($(this).data('work-type') === type);
+            });
+            $form.find('[data-labor-basis]').toggle(hourly);
+            
+            // Por hora, o valor é calculado, e o total depende das horas: não há recorrência sem fim
+            var $mode = $form.find('[name=labor_mode]');
+            $mode.find('option[value=recurring]').prop('disabled', hourly);
+            if (hourly && $mode.val() === 'recurring') {
+                $mode.val('single');
+            }
+            var rate = parseFloat($form.find('[name=hourly_rate]').val()) || 0;
+            var hours = parseFloat($form.find('[name=estimated_hours]').val()) || 0;
+            var $cost = $form.find('[name=labor_cost]').prop('readonly', hourly);
+            var basis = hourly + '|' + rate + '|' + hours;
+            // Ao abrir, fica o valor gravado, que pode ter sido ajustado às horas efetivas
+            if (hourly && $form.data('basis') !== undefined && $form.data('basis') !== basis) {
+                $cost.val(rate * hours ? (rate * hours).toFixed(2) : '');
+            }
+            $form.data('basis', basis);
+            
+            $form.find('[data-pay]').each(function() {
+                self.updatePaySummary($form, $(this), $(this).data('pay'), hourly && $(this).data('pay') === 'labor', hours);
+            });
+        },
+        
+        updatePaySummary: function($form, $pay, kind, hourly, hours) {
+            var field = function(name) { return $pay.find('[name=' + name + ']'); };
             var cents = function(name) {
-                return Math.round((parseFloat($form.find('[name=' + name + ']').val()) || 0) * 100);
+                return Math.round((parseFloat(field(name).val()) || 0) * 100);
             };
             var money = function(value) {
                 return 'R$ ' + (value / 100).toFixed(2).replace('.', ',');
             };
+            var mode = field(kind + '_mode').val();
             
-            $form.find('[data-expense-mode]').each(function() {
-                $(this).toggle($(this).data('expense-mode').split(' ').indexOf(mode) !== -1);
+            $pay.find('[data-pay-mode]').each(function() {
+                $(this).toggle($(this).data('pay-mode').split(' ').indexOf(mode) !== -1);
             });
-            $form.find('.ql-expense-cost-label').text({
-                single: 'Custo em R$ (opcional)',
-                installments: 'Custo total em R$',
+            $pay.find('.ql-pay-cost-label').text(hourly ? 'Total previsto em R$ (hora × horas estimadas)' : {
+                single: kind === 'labor' ? 'Valor em R$' : 'Custo em R$ (opcional)',
+                installments: kind === 'labor' ? 'Valor total em R$' : 'Custo total em R$',
                 recurring: 'Valor esperado de cada pagamento, em R$'
             }[mode]);
-            $form.find('.ql-expense-date-label').text(mode === 'single' ? 'Data da despesa' : 'Data do primeiro pagamento');
+            $pay.find('.ql-pay-date-label').text(mode === 'single' ? (kind === 'labor' ? 'Data do pagamento' : 'Data da despesa') : 'Data do primeiro pagamento');
             
-            var cost = cents('estimated_cost');
+            var cost = cents(kind === 'labor' ? 'labor_cost' : 'estimated_cost');
             var text = '';
             if (cost > 0) {
-                var date = $form.find('[name=expense_date]').val();
+                var date = field(kind + '_date').val();
                 var when = date ? 'em ' + date.split('-').reverse().join('/') : 'na data limite da tarefa ou, sem ela, hoje';
                 if (mode === 'installments') {
-                    var count = Math.max(2, Math.min(60, parseInt($form.find('[name=expense_installments]').val(), 10) || 2));
+                    var count = Math.max(2, Math.min(60, parseInt(field(kind + '_installments').val(), 10) || 2));
                     var extra = cost % count;
                     text = count + ' parcelas de ' + money(Math.floor(cost / count)) + (extra ? ' (R$ 0,01 a mais em ' + extra + ')' : '')
                         + ', a primeira ' + when + '. Parcelas já efetivadas não mudam.';
                 } else if (mode === 'recurring') {
-                    var min = cents('expense_min') || cost;
-                    var max = cents('expense_max') || cost;
+                    var min = cents(kind + '_min') || cost;
+                    var max = cents(kind + '_max') || cost;
                     text = 'Cada pagamento: ' + money(cost) + (min !== max ? ', entre ' + money(min) + ' e ' + money(max) : '')
                         + ', o primeiro ' + when + '. Continua mesmo com a tarefa concluída, até mudar aqui ou cancelar na Gestão Coletiva.';
                 } else {
                     text = 'Uma despesa de ' + money(cost) + ' ' + when + '.';
                 }
-                text = this.expenseError($form) || text;
+                text = this.payError($form, kind) || text;
                 if (typeof ql_admin !== 'undefined' && ql_admin.gc_expenses_off) {
                     text = '⚠️ Este custo não será lançado na Gestão Coletiva: "Auto-criar Lançamentos" está desligado nas Configurações de Integrações.';
                 }
+            } else if (hourly && !hours) {
+                text = 'Informe as horas estimadas da tarefa para calcular o valor previsto.';
+            } else if (kind === 'labor') {
+                text = 'Sem valor, nenhuma despesa é prevista.';
             }
-            $form.find('.ql-expense-summary').text(text);
+            $pay.find('.ql-pay-summary').text(text);
         },
         
         getFormData: function(formSelector) {
@@ -618,21 +773,24 @@
                 }
             });
             
-            data.expense_recurring = data.expense_mode === 'recurring' ? 1 : 0;
-            if (data.expense_mode !== 'installments') {
-                data.expense_installments = 1;
-            }
-            if (data.expense_mode !== 'recurring') {
-                data.expense_min = data.expense_max = '';
-            }
-            delete data.expense_mode;
+            ['expense', 'labor'].forEach(function(kind) {
+                var mode = data[kind + '_mode'];
+                data[kind + '_recurring'] = mode === 'recurring' ? 1 : 0;
+                if (mode !== 'installments') {
+                    data[kind + '_installments'] = 1;
+                }
+                if (mode !== 'recurring') {
+                    data[kind + '_min'] = data[kind + '_max'] = '';
+                }
+                delete data[kind + '_mode'];
+            });
             return data;
         },
         
         attachModalEvents: function() {
             var self = this;
             
-            $('#ql-final-edit-form, #ql-final-create-form').on('input change', '[name=estimated_cost], [name^=expense_]', function() {
+            $('#ql-final-edit-form, #ql-final-create-form').on('input change', '[name=estimated_cost], [name=estimated_hours], [name=hourly_rate], [name=work_type], [name^=expense_], [name^=labor_]', function() {
                 self.updateExpenseSummary();
             });
             this.updateExpenseSummary();
@@ -659,6 +817,12 @@
         closeModal: function() {
             $('.ql-final-modal').remove();
             $(document).off('keydown.ql-modal');
+            
+            // Horas, ações e subtarefas são gravadas na hora: o quadro ou a lista atrás precisa mostrar
+            if (window.qlWorkChanged) {
+                window.qlWorkChanged = false;
+                this.refreshBoard();
+            }
         },
         
         showAlert: function(message, type) {
@@ -979,7 +1143,7 @@
             }
             
             /* Botão de edição nos cards */
-            .ql-task-edit-btn {
+            .ql-kanban-task .ql-task-edit-btn {
                 background: #007cba !important;
                 color: white !important;
                 border: none !important;
@@ -992,7 +1156,7 @@
                 margin-left: 10px !important;
             }
             
-            .ql-task-edit-btn:hover {
+            .ql-kanban-task .ql-task-edit-btn:hover {
                 background: #005a87 !important;
                 transform: scale(1.1) !important;
             }

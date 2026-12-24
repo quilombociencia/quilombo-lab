@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.8.1
+ * Version: 1.9.0
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,9 +23,9 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.8.1'); // manter igual a Version no cabeçalho
+define('QL_PLUGIN_VERSION', '1.9.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.4.0');
+define('QL_DB_VERSION', '1.5.0');
 
 /**
  * Classe principal do plugin
@@ -169,6 +169,7 @@ class QuilomboLaboratorio {
         $optional_files = [
             'class-ql-board.php',
             'class-ql-task.php',
+            'class-ql-work.php',                 // Ações, subtarefas e horas das tarefas
             'class-ql-column.php',
             'class-ql-user.php',
             'class-ql-timeline.php',
@@ -384,6 +385,9 @@ class QuilomboLaboratorio {
         // Sistema de territorialização e georreferenciamento - PRIORIDADE 0
         if (class_exists('QL_Territories')) {
             QL_Territories::get_instance();
+        }
+        if (class_exists('QL_Work')) {
+            QL_Work::get_instance();
         }
     }
     
