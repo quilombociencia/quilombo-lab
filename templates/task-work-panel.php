@@ -39,6 +39,8 @@ $record_fields = function($time) use ($pending, $task) {
 <div class="ql-work" data-task-id="<?php echo (int) $task->id; ?>">
     <div class="ql-work-message" role="alert" hidden></div>
     
+    <?php do_action('ql_task_panel_start', $task); ?>
+    
     <section>
         <h3><?php _e('Tempo', 'quilombo-lab'); ?></h3>
         <p class="ql-work-numbers">

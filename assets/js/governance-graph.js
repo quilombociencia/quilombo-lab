@@ -16,7 +16,8 @@ class QLGovernanceGraph {
         this.network = null;
         this.nodes = null;
         this.edges = null;
-        this.currentMode = 'inactive';
+        this.currentMode = null;
+        this.currentAssembly = null;
         this.coletivo_id = options.coletivo_id || 1;
         
         // Configurações padrão
@@ -72,6 +73,7 @@ class QLGovernanceGraph {
         
         // Event listeners
         this.bindEvents();
+        setInterval(() => this.checkForChanges(), 30000);
     }
     
     defineNodeGroups() {
@@ -260,15 +262,39 @@ class QLGovernanceGraph {
             
             if (response.success) {
                 this.currentMode = response.data.metadata.mode;
+                this.currentAssembly = response.data.metadata.assembly_id || null;
                 this.updateUI(response.data);
                 this.renderGraph(response.data);
             } else {
-                this.showError('Erro ao carregar estado: ' + response.data.message);
+                this.showLoadError(response.data.message);
             }
         } catch (error) {
-            this.showError('Erro de conexão: ' + error.message);
+            this.showLoadError(error.message);
         } finally {
             this.showLoading(false);
+        }
+    }
+    
+    showLoadError(message) {
+        document.getElementById('ql-current-mode').textContent = 'Não foi possível carregar';
+        this.showError('Erro ao carregar o modo de governança: ' + message);
+    }
+    
+    // Uma assembleia pode começar ou terminar com a página aberta
+    async checkForChanges() {
+        if (document.hidden) return;
+        try {
+            const response = await this.makeRequest('ql_get_governance_graph', { coletivo_id: this.coletivo_id });
+            if (!response.success) return;
+            const meta = response.data.metadata;
+            if (meta.mode === this.currentMode && (meta.assembly_id || null) === this.currentAssembly) return;
+            this.currentMode = meta.mode;
+            this.currentAssembly = meta.assembly_id || null;
+            this.updateUI(response.data);
+            this.renderGraph(response.data);
+            this.showSuccess('O modo de governança mudou para: ' + this.getModeLabel(meta.mode) + '. Recarregue a página para atualizar o restante.');
+        } catch (error) {
+            // Tenta de novo na próxima vez
         }
     }
     
@@ -296,7 +322,8 @@ class QLGovernanceGraph {
             });
             
             if (graphResponse.success) {
-                this.currentMode = newMode;
+                this.currentMode = graphResponse.data.metadata.mode;
+                this.currentAssembly = graphResponse.data.metadata.assembly_id || null;
                 this.updateUI(graphResponse.data);
                 this.renderGraph(graphResponse.data);
                 this.showSuccess('Modo de governança alterado para: ' + this.getModeLabel(newMode));
@@ -496,8 +523,9 @@ class QLGovernanceGraph {
             
             // Atualizar informações da assembleia
             if (data.metadata.assembly_name) {
-                document.getElementById('ql-assembly-select').innerHTML = 
-                    `<option value="${data.metadata.assembly_id}" selected>${data.metadata.assembly_name}</option>`;
+                document.getElementById('ql-assembly-select').replaceChildren(
+                    new Option(data.metadata.assembly_name, data.metadata.assembly_id, true, true)
+                );
                 document.getElementById('ql-start-assembly').style.display = 'none';
                 document.getElementById('ql-end-assembly').style.display = 'inline-block';
             }

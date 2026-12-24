@@ -526,6 +526,25 @@ class QL_Task {
     }
     
     /**
+     * Mudar o estado e levar a tarefa à primeira coluna que o representa, se houver
+     */
+    public function set_status_and_column($task_id, $board_id, $status) {
+        global $wpdb;
+        foreach ($wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}ql_columns WHERE board_id = %d ORDER BY position, id", $board_id
+        )) as $column) {
+            if ($this->status_for_column($column) === $status) {
+                $this->move_to_column($task_id, $column->id);
+                break;
+            }
+        }
+        // Já estava na coluna, ou nenhuma representa o estado
+        if ($this->get_by_id($task_id)['status'] !== $status) {
+            $this->update($task_id, ['status' => $status]);
+        }
+    }
+    
+    /**
      * Mover tarefa para outra coluna
      */
     public function move_to_column($task_id, $column_id, $position = null) {
@@ -626,8 +645,10 @@ class QL_Task {
                     COALESCE(u2.display_name, i.name) as assigned_user_name,
                     parent.title as parent_title,
                     (SELECT COUNT(*) FROM {$this->table_name} s WHERE s.parent_task_id = t.id) as subtask_count,
-                    (SELECT COUNT(*) FROM {$this->table_name} s WHERE s.parent_task_id = t.id AND s.status IN ('completed', 'closed')) as subtasks_done
+                    (SELECT COUNT(*) FROM {$this->table_name} s WHERE s.parent_task_id = t.id AND s.status IN ('completed', 'closed')) as subtasks_done,
+                    ml.done as moodle_done, ml.total as moodle_total
              FROM {$this->table_name} t
+             LEFT JOIN {$wpdb->prefix}ql_moodle_tasks ml ON ml.task_id = t.id
              LEFT JOIN {$wpdb->users} u1 ON t.creator_id = u1.ID
              LEFT JOIN {$wpdb->users} u2 ON t.assigned_user_id = u2.ID
              LEFT JOIN {$wpdb->prefix}ql_instances i ON t.assigned_instance_id = i.id

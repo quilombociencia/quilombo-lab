@@ -70,6 +70,9 @@ class QL_Responsibility_System {
     /** Quem pode assumir responsabilidades, e como cada tipo é gravado. Pessoas têm papéis; comunidades não assumem no âmbito do coletivo */
     const ASSIGNEES = ['circulo' => 'circle', 'nucleo' => 'nucleus', 'assembleia' => 'assembly'];
     
+    /** Instâncias que não respondem mais por nada. Uma assembleia encerrada é 'completed' */
+    const CLOSED = "('archived', 'deleted', 'completed')";
+    
     /** O último dia do prazo ainda conta. Leva a data de hoje */
     const IN_FORCE = "r.status = 'active' AND r.assignee_type <> 'person' AND (r.expires_at IS NULL OR r.expires_at >= %s)";
     
@@ -182,15 +185,19 @@ class QL_Responsibility_System {
         global $wpdb;
         return array_column($wpdb->get_results(
             "SELECT id, type, name, project_id FROM {$wpdb->prefix}ql_instances
-             WHERE type IN ('" . implode("', '", array_keys(self::ASSIGNEES)) . "') AND status NOT IN ('archived', 'deleted')
+             WHERE type IN ('" . implode("', '", array_keys(self::ASSIGNEES)) . "') AND status NOT IN " . self::CLOSED . "
              " . ($scope ? 'AND project_id = ' . (int) $scope : '') . " ORDER BY type, name"
         ), null, 'id');
     }
     
+    /** As que podem ter decidido uma atribuição: inclusive as encerradas, menos as de trilhas que ainda não começaram */
     public static function get_assemblies() {
-        return array_filter(self::get_assignable_instances(), function($instance) {
-            return $instance->type === 'assembleia';
-        });
+        global $wpdb;
+        return array_column($wpdb->get_results(
+            "SELECT id, type, name, status FROM {$wpdb->prefix}ql_instances
+             WHERE type = 'assembleia' AND status NOT IN ('archived', 'deleted')
+               AND NOT (status = 'scheduled' AND COALESCE(JSON_VALUE(metadata, '$.source'), '') = 'moodle_course') ORDER BY id DESC"
+        ), null, 'id');
     }
     
     /** Em vigor, por ordem de atribuição. @param int|null $scope projeto, 0 para o coletivo ou null para todos */
@@ -199,7 +206,7 @@ class QL_Responsibility_System {
         return $wpdb->get_results($wpdb->prepare(
             "SELECT r.*, i.name AS instance_name, i.type AS instance_type, i.project_id AS instance_project_id, a.name AS assembly_name
              FROM {$wpdb->prefix}ql_responsibilities r
-             JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND i.status NOT IN ('archived', 'deleted')
+             JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND i.status NOT IN " . self::CLOSED . "
              LEFT JOIN {$wpdb->prefix}ql_instances a ON a.id = r.assembly_id
              WHERE " . self::IN_FORCE . ($scope === null ? '' : ' AND ' . self::in_scope($scope)) . "
              ORDER BY r.assigned_at, r.id",
@@ -215,7 +222,7 @@ class QL_Responsibility_System {
              FROM {$wpdb->prefix}ql_responsibilities r
              LEFT JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND r.assignee_type <> 'person'
              LEFT JOIN {$wpdb->users} u ON u.ID = r.assignee_id AND r.assignee_type = 'person'
-             WHERE " . self::in_scope($scope) . " AND (NOT (" . self::IN_FORCE . ") OR i.id IS NULL OR i.status IN ('archived', 'deleted'))
+             WHERE " . self::in_scope($scope) . " AND (NOT (" . self::IN_FORCE . ") OR i.id IS NULL OR i.status IN " . self::CLOSED . ")
              ORDER BY COALESCE(r.ended_at, r.expires_at, r.assigned_at) DESC, r.id DESC LIMIT %d",
             current_time('Y-m-d'), $limit
         ));
@@ -290,7 +297,7 @@ class QL_Responsibility_System {
              JOIN {$wpdb->prefix}ql_instance_members m ON m.instance_id = mi.id AND m.status = 'active'
              JOIN {$wpdb->users} u ON u.ID = m.user_id
              LEFT JOIN {$wpdb->prefix}ql_user_organizational_roles r ON r.user_id = m.user_id AND " . self::role_applies('r', 'mi') . "
-             WHERE i.id = %d AND i.status NOT IN ('archived', 'deleted') ORDER BY u.display_name",
+             WHERE i.id = %d AND i.status NOT IN " . self::CLOSED . " ORDER BY u.display_name",
             current_time('mysql'), $instance_id
         )) as $row) {
             if (QL_User_Sync::is_inactive($row->user_id)) {
@@ -316,7 +323,7 @@ class QL_Responsibility_System {
         $keys = $wpdb->get_col($wpdb->prepare(
             "SELECT DISTINCT r.responsibility_key
              FROM {$wpdb->prefix}ql_responsibilities r
-             JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND i.status NOT IN ('archived', 'deleted')
+             JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND i.status NOT IN " . self::CLOSED . "
              JOIN {$wpdb->prefix}ql_instances mi ON " . self::part_of('mi', 'i') . "
              JOIN {$wpdb->prefix}ql_instance_members m ON m.instance_id = mi.id AND m.status = 'active' AND m.user_id = %d
              JOIN {$wpdb->prefix}ql_user_organizational_roles o ON o.user_id = m.user_id AND o.role_key = r.responsibility_key
@@ -333,7 +340,7 @@ class QL_Responsibility_System {
     
     private static function part_of($part, $whole) {
         global $wpdb;
-        return "{$part}.status NOT IN ('archived', 'deleted') AND ({$part}.id = {$whole}.id OR ({$whole}.type = 'nucleo' AND {$part}.type = 'circulo'
+        return "{$part}.status NOT IN " . self::CLOSED . " AND ({$part}.id = {$whole}.id OR ({$whole}.type = 'nucleo' AND {$part}.type = 'circulo'
             AND ({$part}.parent_instance_id = {$whole}.id OR EXISTS (SELECT 1 FROM {$wpdb->prefix}ql_instance_relationships rel
                 WHERE rel.parent_instance_id = {$whole}.id AND rel.child_instance_id = {$part}.id))))";
     }

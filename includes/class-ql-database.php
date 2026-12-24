@@ -298,6 +298,28 @@ class QL_Database {
                 KEY moodle_user_id (moodle_user_id),
                 KEY sync_status (sync_status)",
             
+            // Atividades do Moodle que são tarefas. fields: o que veio do Moodle na última vez. task_id 0: a tarefa foi excluída aqui
+            'ql_moodle_tasks' => "cmid bigint(20) NOT NULL,
+                task_id bigint(20) NOT NULL DEFAULT 0,
+                project_id bigint(20) NOT NULL,
+                type_name varchar(100) NOT NULL DEFAULT '',
+                section varchar(255) NOT NULL DEFAULT '',
+                url text,
+                total int(11) NOT NULL DEFAULT 0,
+                done int(11) NOT NULL DEFAULT 0,
+                state varchar(20) NOT NULL DEFAULT 'open',
+                fields longtext,
+                PRIMARY KEY  (cmid),
+                KEY task_id (task_id),
+                KEY project_id (project_id)",
+            
+            // completed: data da conclusão no Moodle; 0 se pendente
+            'ql_moodle_task_progress' => "task_id bigint(20) NOT NULL,
+                user_id bigint(20) NOT NULL,
+                completed bigint(20) NOT NULL DEFAULT 0,
+                PRIMARY KEY  (task_id,user_id),
+                KEY user_id (user_id)",
+            
             'ql_project_templates' => "id bigint(20) NOT NULL AUTO_INCREMENT,
                 name varchar(255) NOT NULL,
                 description text,
