@@ -26,4 +26,10 @@ $functions = [
         'type' => 'read',
         'capabilities' => 'moodle/role:assign',
     ],
+    'local_quilombolab_get_my_tasks' => [
+        'classname' => 'local_quilombolab\external\get_my_tasks',
+        'description' => 'Shows the open tasks of the current user in all Quilombo Lab projects.',
+        'type' => 'read',
+        'ajax' => true,
+    ],
 ];

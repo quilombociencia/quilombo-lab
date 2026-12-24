@@ -1,6 +1,6 @@
 <?php
 /**
- * Registra ou atualiza no Moodle somente este complemento, com $CFG->dbtype mysqli ou mariadb.
+ * Registra ou atualiza no Moodle somente este complemento e o bloco Minhas tarefas, com $CFG->dbtype mysqli ou mariadb.
  *
  * O atualizador geral do Moodle recusa servidores MariaDB configurados como mysqli. Essa exigência é para atualizar
  * o Moodle; este complemento não cria tabelas e funciona nos dois casos. As demais exigências continuam valendo.
@@ -28,13 +28,13 @@ if (!empty($CFG->upgraderunning) && $CFG->upgraderunning > time()) {
     cli_error('Já há uma atualização do Moodle em andamento.');
 }
 
-// Só este complemento pode estar pendente.
+// Só este complemento e o bloco dele podem estar pendentes.
 $version = $release = null;
 require($CFG->dirroot . '/version.php');
 $pending = (float) $version === (float) $CFG->version ? [] : ['Moodle'];
 foreach (core_plugin_manager::instance()->get_plugins() as $plugins) {
     foreach ($plugins as $plugin) {
-        if ($plugin->component !== 'local_quilombolab' && in_array($plugin->get_status(), [
+        if (!in_array($plugin->component, ['local_quilombolab', 'block_quilombolab'], true) && in_array($plugin->get_status(), [
             core_plugin_manager::PLUGIN_STATUS_NEW,
             core_plugin_manager::PLUGIN_STATUS_UPGRADE,
             core_plugin_manager::PLUGIN_STATUS_DOWNGRADE,

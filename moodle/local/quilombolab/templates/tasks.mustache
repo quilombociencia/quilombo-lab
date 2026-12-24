@@ -1,0 +1,35 @@
+{{!
+    @template local_quilombolab/tasks
+
+    As tarefas abertas da pessoa, só para consulta.
+
+    Example context (json):
+    {
+        "ok": true, "linked": true, "hastasks": true, "more": 2, "url": "https://example.org/wp-admin/admin.php?page=quilombo-lab",
+        "tasks": [{"title": "Ler o texto", "url": "", "project": "Horta", "projecturl": "", "activity": true, "due": "10/01/2027", "late": false}]
+    }
+}}
+<div class="local-quilombolab-tasks">
+    {{^ok}}<p class="mb-0">{{#str}}tasks_error, local_quilombolab{{/str}}</p>{{/ok}}
+    {{#ok}}
+    {{^linked}}<p class="mb-0">{{#str}}tasks_notlinked, local_quilombolab{{/str}}</p>{{/linked}}
+    {{#linked}}
+    {{^hastasks}}<p class="mb-0">{{#str}}tasks_none, local_quilombolab{{/str}}</p>{{/hastasks}}
+    {{#hastasks}}
+    <ul class="list-unstyled mb-0">
+        {{#tasks}}
+        <li class="lql-task">
+            <div>{{#url}}<a href="{{url}}">{{title}}</a>{{/url}}{{^url}}{{title}}{{/url}}</div>
+            <div class="small text-muted">
+                {{#due}}<span{{#late}} class="text-danger"{{/late}}>{{#str}}due, local_quilombolab, {{due}}{{/str}}{{#late}} ({{#str}}late, local_quilombolab{{/str}}){{/late}}</span> · {{/due}}
+                {{#projecturl}}<a href="{{projecturl}}">{{project}}</a>{{/projecturl}}{{^projecturl}}{{project}}{{/projecturl}}
+                {{#activity}} · {{#str}}activity, local_quilombolab{{/str}}{{/activity}}
+            </div>
+        </li>
+        {{/tasks}}
+    </ul>
+    {{#more}}<p class="small mb-0">{{#url}}<a href="{{url}}">{{#str}}moretasks, local_quilombolab, {{more}}{{/str}}</a>{{/url}}{{^url}}{{#str}}moretasks, local_quilombolab, {{more}}{{/str}}{{/url}}</p>{{/more}}
+    {{/hastasks}}
+    {{/linked}}
+    {{/ok}}
+</div>
