@@ -228,7 +228,7 @@ class QL_Config {
      * Verificar se deve auto-criar lançamentos GC
      */
     public static function should_auto_create_gc_expenses() {
-        return self::get('integration', 'auto_create_gc_expenses', false);
+        return self::get('integration', 'auto_create_gc_expenses', true);
     }
     
     /**

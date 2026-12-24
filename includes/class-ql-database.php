@@ -134,6 +134,12 @@ class QL_Database {
                 estimated_cost decimal(10,2) DEFAULT 0,
                 actual_cost decimal(10,2) DEFAULT 0,
                 gc_lancamento_id bigint(20) NULL,
+                expense_date date NULL,
+                expense_installments int(11) DEFAULT 1,
+                expense_interval varchar(20) DEFAULT 'mensal',
+                expense_recurring tinyint(1) DEFAULT 0,
+                expense_min decimal(10,2) NULL,
+                expense_max decimal(10,2) NULL,
                 color varchar(7) NULL,
                 color_id varchar(20) NULL,
                 tags text,
@@ -145,6 +151,14 @@ class QL_Database {
                 KEY board_id (board_id),
                 KEY assigned_user_id (assigned_user_id),
                 KEY due_date (due_date)",
+            
+            'ql_task_expenses' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                task_id bigint(20) NOT NULL,
+                installment int(11) NOT NULL DEFAULT 1,
+                gc_lancamento_id bigint(20) NOT NULL,
+                PRIMARY KEY  (id),
+                UNIQUE KEY task_installment (task_id,installment),
+                KEY gc_lancamento_id (gc_lancamento_id)",
             
             'ql_task_activities' => "id bigint(20) NOT NULL AUTO_INCREMENT,
                 task_id bigint(20) NOT NULL,
@@ -289,6 +303,12 @@ class QL_Database {
              JOIN {$p}ql_boards b ON b.id = c.board_id
              SET t.board_id = b.id, t.project_id = b.project_id, t.updated_at = t.updated_at
              WHERE t.board_id IS NULL OR t.project_id IS NULL"
+        );
+        
+        // A despesa ficava na própria tarefa, quando era uma só
+        $wpdb->query(
+            "INSERT IGNORE INTO {$p}ql_task_expenses (task_id, installment, gc_lancamento_id)
+             SELECT id, 1, gc_lancamento_id FROM {$p}ql_tasks WHERE gc_lancamento_id > 0"
         );
         
         $wpdb->query("UPDATE {$p}ql_projects SET status = 'active' WHERE (status IS NULL OR status = '') AND gc_projeto_id IS NOT NULL");

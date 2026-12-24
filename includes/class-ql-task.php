@@ -9,6 +9,11 @@ if (!defined('ABSPATH')) {
 
 class QL_Task {
     
+    const MAX_INSTALLMENTS = 60;
+    
+    /** Intervalo entre as parcelas da despesa, em meses */
+    const EXPENSE_INTERVALS = ['mensal' => 1, 'trimestral' => 3, 'anual' => 12];
+    
     private static $instance = null;
     private $table_name;
     
@@ -17,6 +22,7 @@ class QL_Task {
     const STATUS_CLOSED = 'closed';
     const STATUS_COMPLETED = 'completed';
     const STATUS_IN_PROGRESS = 'in_progress';
+    const STATUS_REVIEW = 'review';
     
     // Prioridades
     const PRIORITY_LOW = 1;
@@ -131,12 +137,28 @@ class QL_Task {
             'story_points' => 'intval',
             'estimated_cost' => 'floatval',
             'actual_cost' => 'floatval',
+            'expense_date' => 'sanitize_text_field',
+            'expense_installments' => function($value) {
+                return max(1, min(self::MAX_INSTALLMENTS, intval($value)));
+            },
+            'expense_interval' => function($value) {
+                return isset(self::EXPENSE_INTERVALS[$value]) ? $value : 'mensal';
+            },
+            'expense_recurring' => function($value) {
+                return $value ? 1 : 0;
+            },
+            'expense_min' => function($value) {
+                return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
+            },
+            'expense_max' => function($value) {
+                return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
+            },
             'color' => 'sanitize_hex_color',
             'color_id' => 'sanitize_key',
             'tags' => 'sanitize_text_field',
             'reference' => 'sanitize_text_field'
         ];
-        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'color'];
+        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'expense_date', 'color'];
         
         $fields = [];
         foreach ($sanitizers as $field => $sanitizer) {
@@ -370,6 +392,60 @@ class QL_Task {
     }
     
     /**
+     * Estado que a coluna representa. As colunas têm nomes livres: valem os nomes dos modelos e, sem
+     * eles, a ordem. A primeira é o que está por começar; a última conclui, se nenhuma se chama "Concluída"
+     */
+    private function status_for_column($column) {
+        global $wpdb;
+        
+        $matches = function($pattern, $name) {
+            return (bool) preg_match('/^\s*(' . $pattern . ')\s*$/iu', (string) $name);
+        };
+        $done = 'conclu[ií]d[oa]s?';
+        
+        if ($matches($done, $column->name)) {
+            return self::STATUS_COMPLETED;
+        }
+        if ($matches('backlog|(a|para) fazer', $column->name)) {
+            return self::STATUS_OPEN;
+        }
+        
+        $names = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, name FROM {$wpdb->prefix}ql_columns WHERE board_id = %d ORDER BY position ASC, id ASC",
+            $column->board_id
+        ));
+        if ($names[0]->id == $column->id) {
+            return self::STATUS_OPEN;
+        }
+        $has_done = array_filter($names, function($other) use ($matches, $done) {
+            return $matches($done, $other->name);
+        });
+        if (!$has_done && end($names)->id == $column->id) {
+            return self::STATUS_COMPLETED;
+        }
+        
+        return $matches('(em )?revis[ãa]o|avalia[çc][ãa]o|valida[çc][ãa]o', $column->name)
+            ? self::STATUS_REVIEW
+            : self::STATUS_IN_PROGRESS;
+    }
+    
+    /**
+     * Mudar de coluna muda o estado. Reordenar na mesma coluna mantém o que foi escolhido no formulário,
+     * e uma tarefa fechada continua fechada ao chegar à coluna de conclusão
+     */
+    private function match_status_to_column($task_id, $old_data, $column) {
+        if ($old_data['column_id'] == $column->id) {
+            return;
+        }
+        
+        $status = $this->status_for_column($column);
+        if ($status === $old_data['status'] || ($status === self::STATUS_COMPLETED && $old_data['status'] === self::STATUS_CLOSED)) {
+            return;
+        }
+        $this->update($task_id, ['status' => $status]);
+    }
+    
+    /**
      * Mover tarefa para outra coluna
      */
     public function move_to_column($task_id, $column_id, $position = null) {
@@ -414,6 +490,8 @@ class QL_Task {
             ]);
             
             do_action('ql_task_moved', $task_id, $column_id, $old_data['column_id']);
+            
+            $this->match_status_to_column($task_id, $old_data, $column);
         }
         
         return $result !== false;

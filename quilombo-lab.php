@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.6.1
+ * Version: 1.8.1
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,9 +23,9 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.6.1'); // manter igual a Version no cabeçalho
+define('QL_PLUGIN_VERSION', '1.8.1'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.2.1');
+define('QL_DB_VERSION', '1.4.0');
 
 /**
  * Classe principal do plugin
@@ -520,6 +520,9 @@ class QuilomboLaboratorio {
         ];
         
         // Localizar para todos os scripts que precisam
+        // O formulário da tarefa avisa quando o custo não vai para a Gestão Coletiva
+        $localize_data['gc_expenses_off'] = class_exists('GC_Lancamento') && !QL_Config::should_auto_create_gc_expenses() ? '1' : '';
+        
         wp_localize_script('quilombo-lab-kanban', 'ql_admin', $localize_data);
         wp_localize_script('quilombo-lab-admin', 'ql_admin', $localize_data);
         wp_localize_script('quilombo-lab-final-modals', 'ql_admin', $localize_data);
