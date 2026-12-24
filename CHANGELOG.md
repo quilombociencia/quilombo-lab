@@ -5,6 +5,17 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.15.0] - 2026-12-24
+
+### Adicionado
+- Quando uma trilha é excluída no Moodle, o projeto dela é arquivado: sai das listas e páginas públicas, o quadro fica só para consulta e o fundo na Gestão Coletiva para de receber. Tarefas, horas, participantes e finanças ficam guardados. O Moodle avisa na hora, e a rotina de 15 minutos confere, para o caso de o aviso se perder
+- O projeto só é arquivado se o Moodle confirmar que a trilha não existe mais e se a exclusão tiver sido avisada por ele ou estiver no registro dele. Sem isso, nada muda, e a página do Moodle mostra um aviso
+- Projeto concluído ou cancelado fica como está. Projeto arquivado por esse motivo pode ser reativado e segue sem ligação com o Moodle
+- Complemento do Moodle 1.7.0
+
+### Corrigido
+- Projeto de trilha excluída gerava erros de sincronização a cada 15 minutos
+
 ## [1.14.0] - 2026-12-24
 
 ### Adicionado

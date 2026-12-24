@@ -22,6 +22,8 @@ class QL_Moodle_Notices {
     const ACTIVITIES = 0;
     const PEOPLE = 1;
     const COURSE = 2;
+    /** A trilha foi excluída: só resta arquivar o projeto */
+    const DELETED = 3;
     
     private static $instance = null;
     
@@ -75,7 +77,7 @@ class QL_Moodle_Notices {
         if (!empty($data['test'])) {
             return ['ok' => true];
         }
-        if (!$this->receive($data['courses'] ?? [], $data['changed'] ?? [], $data['activities'] ?? [])) {
+        if (!$this->receive($data['courses'] ?? [], $data['changed'] ?? [], $data['activities'] ?? [], $data['deleted'] ?? [])) {
             return ['ok' => true, 'ignored' => true];
         }
         
@@ -89,15 +91,17 @@ class QL_Moodle_Notices {
      * @param array $courses trilhas em que mudaram inscrições, papéis ou grupos
      * @param array $changed trilhas criadas ou alteradas no Moodle
      * @param array $activities trilhas em que só mudaram atividades ou conclusões
+     * @param array $deleted trilhas excluídas
      */
-    public function receive($courses, $changed = [], $activities = []) {
+    public function receive($courses, $changed = [], $activities = [], $deleted = []) {
         global $wpdb;
         $clean = function($ids) {
             return array_filter(array_map('intval', array_filter((array) $ids, 'is_scalar')), function($id) { return $id > 0; });
         };
         $known = $wpdb->get_col("SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects WHERE moodle_course_id > 0");
         $known = array_map('intval', $known);
-        $courses = array_fill_keys($clean($changed), self::COURSE)
+        $courses = array_fill_keys(array_intersect($clean($deleted), $known), self::DELETED)
+            + array_fill_keys($clean($changed), self::COURSE)
             + array_fill_keys(array_intersect($clean($courses), $known), self::PEOPLE)
             + array_fill_keys(array_intersect($clean($activities), $known), self::ACTIVITIES);
         if ($courses) {
@@ -143,6 +147,16 @@ class QL_Moodle_Notices {
     private function sync($courses) {
         $moodle = QL_Moodle_Integration::get_instance();
         $errors = [];
+        $all = array_keys($courses);
+        $deleted = array_keys($courses, self::DELETED, true);
+        if ($deleted) {
+            try {
+                QL_Deleted_Courses::get_instance()->check($deleted);
+            } catch (Exception $e) {
+                $errors[] = sprintf(__('Trilha excluída no Moodle: %s', 'quilombo-lab'), $e->getMessage());
+            }
+            $courses = array_diff_key($courses, array_flip($deleted));
+        }
         foreach (array_keys($courses, self::COURSE, true) as $course_id) {
             try {
                 if (!$moodle->sync_course($course_id, 60)) {
@@ -171,13 +185,13 @@ class QL_Moodle_Notices {
                 $errors[] = $groups->get_error_message();
             }
         }
-        $courses = array_keys($courses);
-        $activities = QL_Moodle_Tasks::get_instance()->sync($courses, 60);
+        // Sem trilhas, a lista vazia significaria todas
+        $activities = $courses ? QL_Moodle_Tasks::get_instance()->sync(array_keys($courses), 60) : [];
         if ($activities === null) {
             return false;
         }
         $errors = array_merge($errors, $activities);
-        update_option(self::LAST_OPTION, ['time' => time(), 'courses' => $courses, 'errors' => $errors], false);
+        update_option(self::LAST_OPTION, ['time' => time(), 'courses' => $all, 'errors' => $errors], false);
         return true;
     }
     
@@ -233,10 +247,11 @@ class QL_Moodle_Notices {
         $last = get_option(self::LAST_OPTION, []);
         ?>
         <h3><?php _e('Avisos imediatos', 'quilombo-lab'); ?></h3>
-        <p><?php _e('Quando uma trilha é criada ou alterada no Moodle, ou quando mudam nela atividades, conclusões, inscrições, papéis ou grupos, ele avisa o WordPress, que sincroniza a trilha na hora. A verificação a cada 15 minutos continua, para o caso de um aviso se perder.', 'quilombo-lab'); ?></p>
+        <p><?php _e('Quando uma trilha é criada, alterada ou excluída no Moodle, ou quando mudam nela atividades, conclusões, inscrições, papéis ou grupos, ele avisa o WordPress, que sincroniza a trilha na hora. A verificação a cada 15 minutos continua, para o caso de um aviso se perder.', 'quilombo-lab'); ?></p>
         <p><?php echo esc_html($last
             ? sprintf(__('Último aviso atendido em %1$s. Trilhas do Moodle: %2$s.', 'quilombo-lab'), wp_date('d/m/Y H:i:s', $last['time']), implode(', ', $last['courses']))
             : __('Nenhum aviso recebido ainda.', 'quilombo-lab')); ?></p>
+        <?php QL_Deleted_Courses::get_instance()->render(); ?>
         <?php foreach (array_unique(array_merge($last['errors'] ?? [], get_option(QL_Moodle_Tasks::ERRORS_OPTION, []))) as $error): ?><p>⚠️ <?php echo esc_html($error); ?></p><?php endforeach; ?>
         <details>
             <summary><?php _e('Moodle em outro servidor', 'quilombo-lab'); ?></summary>

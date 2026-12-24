@@ -374,8 +374,8 @@ class QL_Moodle_Push {
     private function get_course_id($project_id) {
         global $wpdb;
         $course_id = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects WHERE id = %d",
-            $project_id
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects WHERE id = %d AND COALESCE(settings, '') NOT LIKE %s",
+            $project_id, '%"' . QL_Deleted_Courses::MARK . '"%'
         ));
         return $course_id > 1 ? $course_id : 0;
     }
