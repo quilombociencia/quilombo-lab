@@ -5,6 +5,12 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-12-24
+
+### Adicionado
+- Página "Projeto" dentro de cada trilha do Moodle, só para consulta: quadro com as tarefas e o que é da pessoa, círculos, núcleos e assembleias, e os totais da Gestão Coletiva. Os dados são pedidos ao WordPress a cada visita e não ficam no Moodle. Cada pessoa vê o que já pode ver no Laboratório
+- Complemento do Moodle 1.4.0, com a página e o item "Projeto" no menu da trilha
+
 ## [1.11.0] - 2026-12-24
 
 ### Adicionado

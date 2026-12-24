@@ -1,0 +1,49 @@
+.local-quilombolab-project h3 {
+    font-size: 1.25rem;
+}
+
+.local-quilombolab-project .lql-board {
+    display: flex;
+    gap: 0.75rem;
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+}
+
+.local-quilombolab-project .lql-column {
+    flex: 1 0 9rem;
+    max-width: 20rem;
+    padding: 0.6rem;
+    border-top: 4px solid #6c757d;
+    background: rgba(127, 127, 127, 0.1);
+}
+
+.local-quilombolab-project .lql-column h4 {
+    font-size: 1rem;
+}
+
+.local-quilombolab-project .lql-task {
+    padding: 0.5rem 0;
+    border-top: 1px solid rgba(127, 127, 127, 0.3);
+    overflow-wrap: anywhere;
+}
+
+.local-quilombolab-project .lql-mine {
+    padding-left: 0.5rem;
+    border-left: 3px solid currentcolor;
+}
+
+.local-quilombolab-project .lql-totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 2.5rem;
+}
+
+.local-quilombolab-project .lql-totals dt {
+    font-weight: normal;
+}
+
+.local-quilombolab-project .lql-totals dd {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: bold;
+}

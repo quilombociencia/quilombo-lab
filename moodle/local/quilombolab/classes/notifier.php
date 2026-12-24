@@ -70,23 +70,28 @@ class notifier {
     }
 
     private static function send(array $data): int {
+        $url = (string) get_config('local_quilombolab', 'noticeurl');
+        return self::post($url, $data, empty($data['test']) ? 3 : 15)[0];
+    }
+
+    /** Pedido assinado ao WordPress. Devolve o código HTTP (0 é sem resposta) e o corpo. */
+    public static function post(string $url, array $data, int $timeout): array {
         global $CFG;
         require_once($CFG->libdir . '/filelib.php');
 
-        $url = (string) get_config('local_quilombolab', 'noticeurl');
         $secret = (string) get_config('local_quilombolab', 'noticesecret');
         if ($url === '' || $secret === '') {
-            return 0;
+            return [0, ''];
         }
         $body = json_encode($data + ['time' => time()]);
         // O endereço é definido só pela administração e pode ser deste mesmo servidor, que o Moodle bloqueia por padrão.
         $curl = new \curl(['ignoresecurity' => true]);
         $curl->setHeader(['Content-Type: application/json', 'X-Quilombo-Signature: ' . hash_hmac('sha256', $body, $secret)]);
-        $curl->post($url, $body, [
+        $response = $curl->post($url, $body, [
             'CURLOPT_CONNECTTIMEOUT' => 2,
-            'CURLOPT_TIMEOUT' => empty($data['test']) ? 3 : 15,
+            'CURLOPT_TIMEOUT' => $timeout,
             'CURLOPT_FOLLOWLOCATION' => 0,
         ]);
-        return (int) ($curl->get_info()['http_code'] ?? 0);
+        return [(int) ($curl->get_info()['http_code'] ?? 0), (string) $response];
     }
 }

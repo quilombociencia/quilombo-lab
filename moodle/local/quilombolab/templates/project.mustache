@@ -1,0 +1,82 @@
+{{!
+    @template local_quilombolab/project
+
+    O projeto da trilha no Quilombo Lab, só para consulta.
+
+    Example context (json):
+    {
+        "name": "Horta", "url": "https://example.org/projeto/horta/", "linked": true,
+        "hastasks": true, "tasks": 2, "done": 1, "percent": 50,
+        "boards": [{"name": "Trilha de Aprendizagem", "url": "", "columns": [{"name": "Estudando", "color": "#f39c12", "count": 1, "more": 0,
+            "tasks": [{"title": "Ler o texto", "done": false, "due": "10/01/2027", "late": false, "assignee": "Ana", "mine": true, "progress": "", "url": ""}]}]}],
+        "hasinstances": true,
+        "instances": [{"type": "Círculo", "name": "Terra", "state": "", "period": "", "people": 3, "mine": true}],
+        "finance": {"income": "R$ 10,00", "expenses": "R$ 0,00", "balance": "R$ 10,00", "planned": 0, "url": ""}
+    }
+}}
+<div class="local-quilombolab-project">
+    <p>
+        <strong>{{name}}</strong>
+        {{#url}}· <a href="{{url}}" target="_blank" rel="noopener">{{#str}}openproject, local_quilombolab{{/str}}</a>{{/url}}
+    </p>
+    {{^linked}}<p class="text-muted">{{#str}}notlinked, local_quilombolab{{/str}}</p>{{/linked}}
+    {{#hastasks}}
+    <p class="mb-1">{{#str}}tasksdone, local_quilombolab, { "done": {{done}}, "total": {{tasks}} }{{/str}}</p>
+    <div class="progress mb-4" role="progressbar" aria-valuenow="{{percent}}" aria-valuemin="0" aria-valuemax="100" aria-label="{{#str}}progress, local_quilombolab{{/str}}">
+        <div class="progress-bar bg-success" style="width: {{percent}}%"></div>
+    </div>
+    {{/hastasks}}
+
+    {{#boards}}
+    <section class="mb-4">
+        <h3>{{name}}{{#url}} <small><a href="{{url}}" target="_blank" rel="noopener">{{#str}}openboard, local_quilombolab{{/str}}</a></small>{{/url}}</h3>
+        <div class="lql-board" tabindex="0" role="region" aria-label="{{name}}">
+            {{#columns}}
+            <div class="lql-column" style="border-top-color: {{color}}">
+                <h4>{{name}} <span class="text-muted">{{count}}</span></h4>
+                <ul class="list-unstyled mb-0">
+                    {{#tasks}}
+                    <li class="lql-task{{#mine}} lql-mine{{/mine}}">
+                        <div>{{#url}}<a href="{{url}}">{{title}}</a>{{/url}}{{^url}}{{title}}{{/url}}</div>
+                        <div class="small text-muted">
+                            {{#mine}}<strong>{{#str}}yours, local_quilombolab{{/str}}</strong> {{/mine}}
+                            {{#assignee}}<span>{{assignee}}</span> {{/assignee}}
+                            {{#progress}}<span>{{progress}}</span> {{/progress}}
+                            {{#due}}<span{{#late}} class="text-danger"{{/late}}>{{#str}}due, local_quilombolab, {{due}}{{/str}}{{#late}} ({{#str}}late, local_quilombolab{{/str}}){{/late}}</span>{{/due}}
+                        </div>
+                    </li>
+                    {{/tasks}}
+                </ul>
+                {{#more}}<p class="small text-muted mb-0">{{#str}}moretasks, local_quilombolab, {{more}}{{/str}}</p>{{/more}}
+            </div>
+            {{/columns}}
+        </div>
+    </section>
+    {{/boards}}
+
+    <section class="mb-4">
+        <h3>{{#str}}instances, local_quilombolab{{/str}}</h3>
+        {{^hasinstances}}<p class="text-muted">{{#str}}noinstances, local_quilombolab{{/str}}</p>{{/hasinstances}}
+        <ul class="list-unstyled">
+            {{#instances}}
+            <li class="mb-1">
+                {{type}}: <strong>{{name}}</strong>
+                <span class="text-muted">· {{#str}}people, local_quilombolab, {{people}}{{/str}}{{#state}} · {{state}}{{/state}}{{#period}} · {{period}}{{/period}}</span>
+                {{#mine}}<strong>· {{#str}}youarein, local_quilombolab{{/str}}</strong>{{/mine}}
+            </li>
+            {{/instances}}
+        </ul>
+    </section>
+
+    {{#finance}}
+    <section>
+        <h3>{{#str}}finance, local_quilombolab{{/str}}{{#url}} <small><a href="{{url}}" target="_blank" rel="noopener">{{#str}}openfinance, local_quilombolab{{/str}}</a></small>{{/url}}</h3>
+        <dl class="lql-totals">
+            <div><dt>{{#str}}income, local_quilombolab{{/str}}</dt><dd>{{income}}</dd></div>
+            <div><dt>{{#str}}expenses, local_quilombolab{{/str}}</dt><dd>{{expenses}}</dd></div>
+            <div><dt>{{#str}}balance, local_quilombolab{{/str}}</dt><dd>{{balance}}</dd></div>
+        </dl>
+        {{#planned}}<p class="text-muted">{{#str}}planned, local_quilombolab, {{planned}}{{/str}}</p>{{/planned}}
+    </section>
+    {{/finance}}
+</div>

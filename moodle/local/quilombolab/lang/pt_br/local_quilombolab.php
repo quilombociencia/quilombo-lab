@@ -1,9 +1,33 @@
 <?php
 defined('MOODLE_INTERNAL') || die();
 
-$string['pluginname'] = 'Quilombo Lab';
-$string['privacy:metadata'] = 'Este plugin não guarda dados pessoais.';
+$string['balance'] = 'Saldo';
+$string['due'] = 'até {$a}';
+$string['expenses'] = 'Investido';
+$string['finance'] = 'Finanças';
+$string['income'] = 'Arrecadado';
+$string['instances'] = 'Círculos, núcleos e assembleias';
+$string['late'] = 'atrasada';
+$string['moretasks'] = 'E mais {$a} no Laboratório';
+$string['noinstances'] = 'Este projeto ainda não tem círculos.';
 $string['noticesecret'] = 'Chave dos avisos';
-$string['noticesecret_desc'] = 'Assina os avisos enviados ao WordPress. Copie da mesma página.';
+$string['noticesecret_desc'] = 'Assina os avisos e os pedidos enviados ao WordPress. Copie da mesma página.';
 $string['noticeurl'] = 'Endereço dos avisos no WordPress';
-$string['noticeurl_desc'] = 'Preenchido pelo WordPress quando os dois estão no mesmo servidor. Senão, copie da página do Moodle no Quilombo Lab. Vazio: sem avisos imediatos.';
+$string['noticeurl_desc'] = 'Preenchido pelo WordPress quando os dois estão no mesmo servidor. Senão, copie da página do Moodle no Quilombo Lab. Vazio: sem avisos imediatos e sem a página do projeto nas trilhas.';
+$string['notlinked'] = 'Sua conta do Moodle ainda não está ligada a uma conta do site. Por isso, aqui aparece só o que é público.';
+$string['openboard'] = 'Abrir o quadro';
+$string['openfinance'] = 'Ver lançamentos';
+$string['openproject'] = 'Abrir a página do projeto';
+$string['people'] = 'participantes: {$a}';
+$string['planned'] = 'Lançamentos previstos, ainda não efetivados: {$a}';
+$string['pluginname'] = 'Quilombo Lab';
+$string['privacy:metadata:wordpress'] = 'Ao abrir a página do projeto de uma trilha, o WordPress é consultado para mostrar só o que a pessoa pode ver. O Moodle não guarda a resposta.';
+$string['privacy:metadata:wordpress:userid'] = 'O número da pessoa no Moodle.';
+$string['progress'] = 'Tarefas concluídas';
+$string['project'] = 'Projeto';
+$string['project_error'] = 'Não foi possível consultar o projeto agora. Tente de novo em alguns minutos.';
+$string['project_none'] = 'Esta trilha ainda não tem um projeto no Laboratório.';
+$string['project_restricted'] = 'O projeto desta trilha não é público, e você não participa dele.';
+$string['tasksdone'] = '{$a->done} de {$a->total} tarefas concluídas';
+$string['youarein'] = 'você participa';
+$string['yours'] = 'Para você';
