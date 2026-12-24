@@ -15,7 +15,9 @@ O que ele faz no Moodle:
   atribuído também no Moodle inteiro; nome e permissões dos papéis existentes não mudam.
 - informa ao WordPress quem criou cada trilha, pelo registro de atividades do Moodle. É essa pessoa que responde
   inicialmente pelo projeto;
-- avisa o WordPress na hora quando uma trilha é criada ou alterada ou quando inscrições, papéis ou grupos mudam. O aviso leva só os números das trilhas, assinados.
+- avisa o WordPress na hora quando uma trilha é criada ou alterada ou quando inscrições, papéis ou grupos mudam. O aviso leva só os números das trilhas, assinados;
+- mostra em cada trilha a página "Projeto", só para consulta, com os dados pedidos ao WordPress na hora. O pedido leva o
+  número da trilha e o da pessoa, assinados, e a resposta não fica guardada.
 
 ## Instalação manual
 

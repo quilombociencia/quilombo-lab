@@ -1,9 +1,33 @@
 <?php
 defined('MOODLE_INTERNAL') || die();
 
-$string['pluginname'] = 'Quilombo Lab';
-$string['privacy:metadata'] = 'This plugin does not store personal data.';
+$string['balance'] = 'Balance';
+$string['due'] = 'due {$a}';
+$string['expenses'] = 'Spent';
+$string['finance'] = 'Finances';
+$string['income'] = 'Raised';
+$string['instances'] = 'Circles, nuclei and assemblies';
+$string['late'] = 'late';
+$string['moretasks'] = '{$a} more in the Lab';
+$string['noinstances'] = 'This project has no circles yet.';
 $string['noticesecret'] = 'Notice key';
-$string['noticesecret_desc'] = 'Signs the notices sent to WordPress. Copy it from the same page.';
+$string['noticesecret_desc'] = 'Signs the notices and requests sent to WordPress. Copy it from the same page.';
 $string['noticeurl'] = 'WordPress notice address';
-$string['noticeurl_desc'] = 'Filled in by WordPress when both are on the same server. Otherwise, copy it from the Moodle page in Quilombo Lab. Empty: no immediate notices.';
+$string['noticeurl_desc'] = 'Filled in by WordPress when both are on the same server. Otherwise, copy it from the Moodle page in Quilombo Lab. Empty: no immediate notices and no project page in courses.';
+$string['notlinked'] = 'Your Moodle account is not linked to a site account yet, so only public information is shown.';
+$string['openboard'] = 'Open the board';
+$string['openfinance'] = 'See entries';
+$string['openproject'] = 'Open the project page';
+$string['people'] = 'participants: {$a}';
+$string['planned'] = 'Planned entries, not settled yet: {$a}';
+$string['pluginname'] = 'Quilombo Lab';
+$string['privacy:metadata:wordpress'] = 'When someone opens the project page of a course, WordPress is asked for what that person can see. Moodle does not store the answer.';
+$string['privacy:metadata:wordpress:userid'] = 'The Moodle user ID.';
+$string['progress'] = 'Completed tasks';
+$string['project'] = 'Project';
+$string['project_error'] = 'The project could not be loaded now. Try again in a few minutes.';
+$string['project_none'] = 'This course has no project in the Lab yet.';
+$string['project_restricted'] = 'The project of this course is not public, and you do not take part in it.';
+$string['tasksdone'] = '{$a->done} of {$a->total} tasks completed';
+$string['youarein'] = 'you take part';
+$string['yours'] = 'For you';
