@@ -53,8 +53,8 @@ class QL_Suite {
                 'description' => __('Projetos, quadros, tarefas e a ligação com o Moodle.', 'quilombo-lab')
             ],
             'gestao-coletiva' => [
-                'label' => __('💰 Gestão Coletiva', 'quilombo-lab'),
-                'description' => __('Fundos, lançamentos, relatórios e contestações.', 'quilombo-lab')
+                'label' => __('🏛️ Gestão Coletiva', 'quilombo-lab'),
+                'description' => __('Finanças, recursos compartilhados e colaboração: fundos, tarefas e horas de trabalho.', 'quilombo-lab')
             ],
             'wp-involve-settings' => [
                 'label' => __('👍 Envolvimento', 'quilombo-lab'),
@@ -152,13 +152,58 @@ class QL_Suite {
             return;
         }
         $label = self::get_apps()[$this->current_app]['label'];
-        echo '<nav class="nav-tab-wrapper wp-clearfix" style="margin:12px 20px 0 2px" aria-label="' . esc_attr($label) . '">';
-        foreach ($this->pages[$this->current_app] as $page => $title) {
-            $is_current = $page === $this->current_page;
-            echo '<a class="nav-tab' . ($is_current ? ' nav-tab-active" aria-current="page' : '') . '" href="'
+        $pages = $this->pages[$this->current_app];
+        
+        $sections = $this->get_sections($this->current_app);
+        if ($sections) {
+            $tabs = [];
+            foreach ($sections as $section) {
+                $first = array_key_first($section['pages']);
+                $tabs[$first] = $section['label'];
+                if (isset($section['pages'][$this->current_page])) {
+                    $current = $first;
+                    $pages = $section['pages'];
+                }
+            }
+            $this->render_tab_row($tabs, $current ?? '', $label, 'nav-tab-wrapper wp-clearfix');
+            $label = $tabs[$current ?? ''] ?? $label;
+        }
+        if (!$sections || count($pages) > 1) {
+            $this->render_tab_row($pages, $this->current_page, $label, $sections ? 'ql-suite-pages' : 'nav-tab-wrapper wp-clearfix');
+        }
+    }
+    
+    private function render_tab_row($tabs, $current, $label, $class) {
+        $is_main = $class !== 'ql-suite-pages';
+        echo '<nav class="' . $class . '" style="margin:' . ($is_main ? '12px 20px 0 2px' : '10px 20px 0 2px;display:flex;flex-wrap:wrap;gap:6px') . '" aria-label="' . esc_attr($label) . '">';
+        foreach ($tabs as $page => $title) {
+            $style = $is_main ? ['nav-tab', ' nav-tab-active'] : ['button', ' button-primary'];
+            echo '<a class="' . $style[0] . ($page === $current ? $style[1] . '" aria-current="' . ($page === $this->current_page ? 'page' : 'true') : '') . '" href="'
                 . esc_url(admin_url('admin.php?page=' . $page)) . '">' . esc_html($title) . '</a>';
         }
         echo '</nav>';
+    }
+    
+    /**
+     * Um aplicativo com muitas telas pode dividi-las em seções: [['label' => ..., 'pages' => [endereços]]].
+     * As telas que não estão em nenhuma ficam na primeira.
+     */
+    private function get_sections($app) {
+        $sections = apply_filters('ql_suite_sections', [])[$app] ?? [];
+        if (!$sections) {
+            return [];
+        }
+        $rest = $this->pages[$app];
+        foreach ($sections as $i => $section) {
+            $sections[$i]['pages'] = array_intersect_key($this->pages[$app], array_flip($section['pages']));
+            $rest = array_diff_key($rest, $sections[$i]['pages']);
+            // A tela inicial da seção tem o nome dela no menu da Gestão Coletiva sozinha
+            foreach (array_keys($sections[$i]['pages'], $section['label'], true) as $home) {
+                $sections[$i]['pages'][$home] = __('🏠 Painel', 'quilombo-lab');
+            }
+        }
+        $sections[0]['pages'] = $rest + $sections[0]['pages'];
+        return array_values(array_filter($sections, fn($section) => (bool) $section['pages']));
     }
     
     /**
@@ -172,7 +217,12 @@ class QL_Suite {
         foreach (array_intersect_key(self::get_apps(), $this->pages) as $app => $data) {
             echo '<div class="ql-dashboard-card"><div class="ql-card-header"><h3>' . esc_html($data['label']) . '</h3></div>'
                 . '<div class="ql-card-content"><p>' . esc_html($data['description']) . '</p><p>';
-            foreach ($this->pages[$app] as $page => $title) {
+            $sections = $this->get_sections($app);
+            $links = $sections ? [] : $this->pages[$app];
+            foreach ($sections as $section) {
+                $links[array_key_first($section['pages'])] = $section['label'];
+            }
+            foreach ($links as $page => $title) {
                 echo '<a class="button" style="margin:0 6px 6px 0" href="' . esc_url(admin_url('admin.php?page=' . $page)) . '">'
                     . esc_html($title) . '</a>';
             }

@@ -156,10 +156,29 @@
             html += '  </div>';
             html += '  <h4 class="ql-task-title" title="' + this.escapeHtml(title) + '">' + this.escapeHtml(shortTitle) + '</h4>';
             
+            if (task.parent_title) {
+                html += '  <p class="ql-task-work">↳ ' + this.escapeHtml(task.parent_title) + '</p>';
+            }
+            
             if (task.description) {
                 var shortDesc = task.description.length > 80 ? 
                     task.description.substring(0, 80) + '...' : task.description;
                 html += '  <p class="ql-task-description" title="' + this.escapeHtml(task.description) + '">' + this.escapeHtml(shortDesc) + '</p>';
+            }
+            
+            var work = [];
+            var hours = function(value) {
+                var minutes = Math.round((parseFloat(value) || 0) * 60);
+                return Math.floor(minutes / 60) + 'h' + (minutes % 60 < 10 ? '0' : '') + minutes % 60;
+            };
+            if (parseFloat(task.actual_hours) || parseFloat(task.estimated_hours)) {
+                work.push('⏱ ' + hours(task.actual_hours) + (parseFloat(task.estimated_hours) ? ' de ' + hours(task.estimated_hours) : ''));
+            }
+            if (parseInt(task.subtask_count, 10)) {
+                work.push('Subtarefas: ' + parseInt(task.subtasks_done, 10) + ' de ' + parseInt(task.subtask_count, 10));
+            }
+            if (work.length) {
+                html += '  <p class="ql-task-work">' + work.join(' · ') + '</p>';
             }
             
             html += '  <div class="ql-task-footer">';

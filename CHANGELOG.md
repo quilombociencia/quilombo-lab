@@ -5,6 +5,23 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-23
+
+### Adicionado
+- Horas de trabalho nas tarefas: iniciar, pausar e parar, com um cronômetro por pessoa em cada momento, ou lançamento direto, sempre com a descrição das ações realizadas. Cada pessoa registra as próprias horas; quem cuida do projeto pode corrigir ou excluir as de outras
+- Ações da tarefa, em sequência ou não. Conforme o modelo organizativo, não são atribuídas a ninguém: quem faz, marca
+- Subtarefas, em um nível, com responsável, prazo, horas e custos próprios. A tarefa principal soma as horas das subtarefas
+- Responsável no formulário da tarefa: uma pessoa ou uma instância do projeto
+- Tipo de trabalho: voluntário, remunerado indiretamente ou remunerado diretamente pelo projeto. No último, o valor combinado ou por hora gera uma despesa prevista na Gestão Coletiva, separada das outras despesas da tarefa, única, parcelada ou recorrente
+- Seções nas abas da suíte, pelo filtro `ql_suite_sections`
+
+### Alterado
+- Tarefa com horas registradas não pode ser excluída, só fechada
+- Banco de dados 1.5.0: tabelas de horas e de ações
+
+### Corrigido
+- "Horas Estimadas" do formulário não era gravado
+
 ## [1.8.1] - 2026-12-23
 
 ### Corrigido
