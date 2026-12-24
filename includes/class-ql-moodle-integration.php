@@ -2823,6 +2823,19 @@ class QL_Moodle_Integration {
     }
     
     /**
+     * Atividades acompanhadas de uma trilha, com quem concluiu cada uma. Lança exceção se não puderem ser lidas.
+     * @return array|null null se o Moodle não respondeu sobre esta trilha
+     */
+    public function get_course_activities($course_id) {
+        foreach ((array) $this->call_moodle_api('local_quilombolab_get_activities', ['courseids[0]' => (int) $course_id]) as $course) {
+            if ((int) ($course['courseid'] ?? 0) === (int) $course_id && isset($course['activities'])) {
+                return $course['activities'];
+            }
+        }
+        return null;
+    }
+    
+    /**
      * Atualizar quadros de projetos de criação existentes para usar as novas etapas
      */
     private function update_existing_creation_boards() {

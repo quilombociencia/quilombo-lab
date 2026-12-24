@@ -177,6 +177,9 @@
             if (parseInt(task.subtask_count, 10)) {
                 work.push('Subtarefas: ' + parseInt(task.subtasks_done, 10) + ' de ' + parseInt(task.subtask_count, 10));
             }
+            if (task.moodle_total !== null && task.moodle_total !== undefined) {
+                work.push('🎓 ' + parseInt(task.moodle_done, 10) + ' de ' + parseInt(task.moodle_total, 10) + ' concluíram');
+            }
             if (work.length) {
                 html += '  <p class="ql-task-work">' + work.join(' · ') + '</p>';
             }

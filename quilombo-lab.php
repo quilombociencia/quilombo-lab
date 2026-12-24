@@ -25,7 +25,7 @@ define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('QL_PLUGIN_VERSION', '1.11.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.7.0');
+define('QL_DB_VERSION', '1.8.0');
 
 /**
  * Classe principal do plugin
@@ -177,6 +177,7 @@ class QuilomboLaboratorio {
             'class-ql-reports.php',
             'class-ql-moodle-integration.php',
             'class-ql-assemblies.php',
+            'class-ql-moodle-tasks.php',
             'class-ql-moodle-notices.php',
             'class-ql-moodle-installer.php',
             'class-ql-moodle-push.php',
@@ -306,6 +307,9 @@ class QuilomboLaboratorio {
         }
         
         // Instalação do complemento no Moodle
+        if (class_exists('QL_Moodle_Tasks')) {
+            QL_Moodle_Tasks::get_instance();
+        }
         if (class_exists('QL_Assemblies')) {
             QL_Assemblies::get_instance();
         }

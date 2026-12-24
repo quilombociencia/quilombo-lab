@@ -8,11 +8,12 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 ## [1.11.0] - 2026-12-24
 
 ### Adicionado
-- Avisos imediatos do Moodle: quando uma trilha é criada ou alterada, ou quando mudam nela inscrições, papéis ou grupos, só ela é sincronizada, na hora. A verificação a cada 15 minutos continua
+- Avisos imediatos do Moodle: quando uma trilha é criada ou alterada, ou quando mudam nela atividades, conclusões, inscrições, papéis ou grupos, só ela é sincronizada, na hora. A verificação a cada 15 minutos continua
 - Trilha da categoria Assembleia gera uma instância do tipo Assembleia, com os inscritos como participantes, ativa entre as datas de início e fim da trilha. O Modo Assembleia começa e termina com ela, e as assembleias já iniciadas podem ser escolhidas como origem das responsabilidades
 - Quadro das assembleias: Proposta, Convocação, Pauta, Deliberação, Encaminhamentos e Concluída
+- Atividades das trilhas viram tarefas: cada atividade com acompanhamento de conclusão no Moodle é uma tarefa no quadro do projeto, com descrição, datas, link e o andamento de quem está na trilha. A tarefa avança no quadro conforme as conclusões, e as pendentes aparecem no painel de cada pessoa. Dá para desligar por projeto
 - O complemento do Moodle cria as categorias Aprendizagem, Pesquisa, Criação e Assembleia, se não existirem
-- Complemento do Moodle 1.2.0: envia os avisos, assinados e sem dados de pessoas, e ganha uma página de configuração para quando o Moodle está em outro servidor
+- Complemento do Moodle 1.3.0: informa as atividades e as conclusões, envia os avisos, assinados e sem dados de pessoas, e ganha uma página de configuração para quando o Moodle está em outro servidor
 
 ### Corrigido
 - Escolher o Modo Assembleia sem haver assembleia em andamento deixava a tela Instâncias em "Carregando...". Agora o modo não muda e a tela explica por quê. O modo exibido também se atualiza com a página aberta

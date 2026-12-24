@@ -3764,10 +3764,10 @@ class QL_Admin {
             SELECT t.*, p.name as project_name 
             FROM {$wpdb->prefix}ql_tasks t
             JOIN {$wpdb->prefix}ql_projects p ON t.project_id = p.id
-            WHERE t.assigned_user_id = %d AND t.status != 'completed' AND t.status != 'cancelled'
-            ORDER BY t.due_date ASC, t.priority DESC
+            WHERE ((t.assigned_user_id = %d AND t.status != 'completed') OR " . QL_Moodle_Tasks::pending_sql() . ") AND t.status NOT IN ('cancelled', 'closed')
+            ORDER BY t.due_date IS NULL, t.due_date ASC, t.priority DESC
             LIMIT 10
-        ", $current_user_id));
+        ", $current_user_id, $current_user_id));
         
         // Integrações ativas
         $integrations = [
@@ -4768,6 +4768,18 @@ class QL_Admin {
                         </td>
                     </tr>
                     
+                    <?php if (!empty($project->moodle_course_id)): ?>
+                    <tr>
+                        <th scope="row"><?php _e('Atividades da trilha', 'quilombo-lab'); ?></th>
+                        <td>
+                            <input type="hidden" name="moodle_tasks" value="0">
+                            <label><input type="checkbox" name="moodle_tasks" value="1" <?php checked((json_decode($project->settings ?: '{}', true)['moodle_tasks'] ?? 1) == 1); ?>>
+                                <?php _e('Criar no quadro uma tarefa para cada atividade', 'quilombo-lab'); ?></label>
+                            <p class="description"><?php _e('Valem as atividades com acompanhamento de conclusão ligado no Moodle. Se desligar, as tarefas já criadas ficam como estão.', 'quilombo-lab'); ?></p>
+                        </td>
+                    </tr>
+                    <?php endif; ?>
+                    
                     <?php
                     $fund_id = $this->get_project_fund_id($project_id);
                     if ($fund_id): ?>
@@ -4928,6 +4940,12 @@ class QL_Admin {
         
         if (isset($data['color'])) {
             $update_data['color'] = sanitize_hex_color($data['color']);
+        }
+        
+        if ($is_moodle_project && isset($data['moodle_tasks'])) {
+            $settings = json_decode($project->settings ?: '{}', true) ?: [];
+            $settings['moodle_tasks'] = $data['moodle_tasks'] ? 1 : 0;
+            $update_data['settings'] = wp_json_encode($settings);
         }
         
         // Campos editáveis apenas se não for projeto Moodle

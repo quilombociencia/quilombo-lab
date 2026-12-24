@@ -36,6 +36,7 @@ class setup {
         'local_quilombolab_ensure_roles',
         'local_quilombolab_get_global_roles',
         'local_quilombolab_get_course_creators',
+        'local_quilombolab_get_activities',
     ];
 
     /** Categorias que definem o tipo da trilha e do projeto: chave => [nome, descrição]. */

@@ -2,14 +2,19 @@
 namespace local_quilombolab;
 
 /**
- * Avisa o WordPress de que uma trilha foi criada ou alterada, ou de que mudaram nela inscrições, papéis ou grupos.
+ * Avisa o WordPress de que uma trilha foi criada ou alterada, ou de que mudaram nela atividades, inscrições, papéis ou grupos.
  *
  * O aviso leva só os números das trilhas, assinados: nenhum dado de pessoas. O WordPress então consulta o Moodle.
  * Sai um aviso por requisição, ao final dela, sem depender do cron. Se falhar, a sincronização periódica resolve.
  */
 class notifier {
 
-    /** @var array trilhas desta requisição => se a própria trilha foi criada ou alterada */
+    /** O que mudou na trilha. Cada nível inclui os anteriores. */
+    private const ACTIVITIES = 0;
+    private const PEOPLE = 1;
+    private const COURSE = 2;
+
+    /** @var array trilhas desta requisição => o que mudou */
     private static $courses = [];
 
     public static function observe(\core\event\base $event): void {
@@ -33,15 +38,24 @@ class notifier {
         if (!self::$courses) {
             \core_shutdown_manager::register_function([self::class, 'flush']);
         }
-        self::$courses[$courseid] = !empty(self::$courses[$courseid]) || strpos($event->eventname, '\core\event\course_') === 0;
+        $level = self::PEOPLE;
+        if (strpos($event->eventname, '\core\event\course_module_') === 0) {
+            $level = self::ACTIVITIES;
+        } else if (strpos($event->eventname, '\core\event\course_') === 0) {
+            $level = self::COURSE;
+        }
+        self::$courses[$courseid] = max($level, self::$courses[$courseid] ?? 0);
     }
 
     public static function flush(): void {
-        $courses = array_keys(self::$courses);
-        $changed = array_keys(array_filter(self::$courses));
+        $courses = self::$courses;
         self::$courses = [];
         if ($courses) {
-            $code = self::send(['courses' => $courses, 'changed' => $changed]);
+            $code = self::send([
+                'courses' => array_keys(array_filter($courses)),
+                'changed' => array_keys($courses, self::COURSE, true),
+                'activities' => array_keys($courses, self::ACTIVITIES, true),
+            ]);
             if ($code !== 200 && $code !== 202) {
                 error_log("local_quilombolab: o WordPress não recebeu o aviso (HTTP $code)"); // phpcs:ignore
             }
