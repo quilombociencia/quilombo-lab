@@ -5070,11 +5070,7 @@ class QL_Admin {
                                 $total_count = count($responsibilities);
                                 
                                 // Contar responsabilidades atribuídas
-                                $assigned_responsibilities = $wpdb->get_var("
-                                    SELECT COUNT(DISTINCT responsibility_key) 
-                                    FROM {$wpdb->prefix}ql_responsibilities 
-                                    WHERE status = 'active'
-                                ");
+                                $assigned_responsibilities = count(array_unique(array_column(QL_Responsibility_System::get_active(), 'responsibility_key')));
                                 
                                 echo "<div class='ql-progress-circle'>";
                                 echo "<span class='ql-progress-text'>" . $assigned_responsibilities . "/" . $total_count . "</span>";
@@ -5151,12 +5147,11 @@ class QL_Admin {
                     $recent_activities = $wpdb->get_results("
                         SELECT 
                             'responsibility' as type,
-                            CONCAT('Responsabilidade ', r.responsibility_key, ' atribuída a ', COALESCE(CASE r.assignee_type WHEN 'person' THEN u.display_name ELSE i.name END, '?')) as description,
+                            CONCAT('Responsabilidade ', r.responsibility_key, ' atribuída a ', COALESCE(i.name, '?')) as description,
                             r.assigned_at as date_created
                         FROM {$wpdb->prefix}ql_responsibilities r
-                        LEFT JOIN {$wpdb->users} u ON r.assignee_type = 'person' AND u.ID = r.assignee_id
-                        LEFT JOIN {$wpdb->prefix}ql_instances i ON r.assignee_type != 'person' AND i.id = r.assignee_id
-                        WHERE r.assigned_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                        LEFT JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id
+                        WHERE r.assignee_type <> 'person' AND r.assigned_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
                         
                         UNION ALL
                         
@@ -5331,199 +5326,7 @@ class QL_Admin {
      * Página de Gerenciamento de Responsabilidades
      */
     public function responsibilities_page() {
-        ?>
-        <div class="wrap">
-            <h1><?php _e('Gerenciamento de Responsabilidades', 'quilombo-lab'); ?></h1>
-            
-            <div class="ql-responsibilities-container">
-                <?php if (class_exists('QL_Responsibility_System')): ?>
-                    
-                    <!-- Sistema de Responsabilidades Radiculares -->
-                    <div class="ql-responsibilities-overview">
-                        <h2><?php _e('Sistema Radicular de Responsabilidades', 'quilombo-lab'); ?></h2>
-                        <p><?php _e('O modelo radicular distribui responsabilidades de forma não-hierárquica, promovendo autonomia e colaboração.', 'quilombo-lab'); ?></p>
-                        
-                        <div class="ql-responsibilities-grid">
-                            <?php
-                            $responsibilities = QL_Responsibility_System::RESPONSIBILITIES;
-                            global $wpdb;
-                            
-                            foreach ($responsibilities as $key => $responsibility):
-                                // Verificar quem tem esta responsabilidade atribuída
-                                $assignments = $wpdb->get_results($wpdb->prepare("
-                                    SELECT CASE r.assignee_type WHEN 'person' THEN u.display_name ELSE i.name END AS assigned_to_name, r.assigned_at AS created_at
-                                    FROM {$wpdb->prefix}ql_responsibilities r
-                                    LEFT JOIN {$wpdb->users} u ON r.assignee_type = 'person' AND u.ID = r.assignee_id
-                                    LEFT JOIN {$wpdb->prefix}ql_instances i ON r.assignee_type != 'person' AND i.id = r.assignee_id
-                                    WHERE r.responsibility_key = %s AND r.status = 'active'
-                                    ORDER BY r.assigned_at DESC
-                                ", $key));
-                            ?>
-                                <div class="ql-responsibility-card" style="border-left: 4px solid <?php echo $responsibility['color']; ?>">
-                                    <div class="ql-responsibility-header">
-                                        <span class="dashicons <?php echo $responsibility['icon']; ?>" style="color: <?php echo $responsibility['color']; ?>"></span>
-                                        <h3><?php echo $responsibility['label']; ?></h3>
-                                    </div>
-                                    
-                                    <div class="ql-responsibility-description">
-                                        <p><?php echo $responsibility['description']; ?></p>
-                                    </div>
-                                    
-                                    <div class="ql-responsibility-tasks">
-                                        <strong><?php _e('Tarefas:', 'quilombo-lab'); ?></strong>
-                                        <ul>
-                                            <?php foreach ($responsibility['tasks'] as $task): ?>
-                                                <li><?php echo $task; ?></li>
-                                            <?php endforeach; ?>
-                                        </ul>
-                                    </div>
-                                    
-                                    <div class="ql-responsibility-actions">
-                                        <strong><?php _e('Ações:', 'quilombo-lab'); ?></strong>
-                                        <div class="ql-action-tags">
-                                            <?php foreach ($responsibility['actions'] as $action): ?>
-                                                <span class="ql-action-tag"><?php echo $action; ?></span>
-                                            <?php endforeach; ?>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="ql-responsibility-assignments">
-                                        <strong><?php _e('Atribuições Ativas:', 'quilombo-lab'); ?></strong>
-                                        <?php if ($assignments): ?>
-                                            <ul class="ql-assignment-list">
-                                                <?php foreach ($assignments as $assignment): ?>
-                                                    <li>
-                                                        <span class="ql-assigned-person"><?php echo esc_html($assignment->assigned_to_name); ?></span>
-                                                        <span class="ql-assignment-date"><?php echo human_time_diff(strtotime($assignment->created_at), current_time('timestamp')) . ' atrás'; ?></span>
-                                                    </li>
-                                                <?php endforeach; ?>
-                                            </ul>
-                                        <?php else: ?>
-                                            <p class="ql-no-assignments"><?php _e('Nenhuma atribuição ativa', 'quilombo-lab'); ?></p>
-                                        <?php endif; ?>
-                                    </div>
-                                    
-                                    <div class="ql-responsibility-actions-buttons">
-                                        <button class="button button-primary ql-assign-responsibility" 
-                                                data-responsibility="<?php echo $key; ?>"
-                                                data-label="<?php echo $responsibility['label']; ?>">
-                                            <?php _e('Atribuir Responsabilidade', 'quilombo-lab'); ?>
-                                        </button>
-                                    </div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-
-                <?php else: ?>
-                    <div class="notice notice-warning">
-                        <p><?php _e('Sistema de Responsabilidades não está ativo. Verifique se a classe QL_Responsibility_System está carregada.', 'quilombo-lab'); ?></p>
-                    </div>
-                <?php endif; ?>
-            </div>
-
-            <style>
-            .ql-responsibilities-container {
-                margin-top: 20px;
-            }
-
-            .ql-responsibilities-overview {
-                background: white;
-                border: 1px solid #c3c4c7;
-                border-radius: 8px;
-                padding: 20px;
-                margin-bottom: 20px;
-            }
-
-            .ql-responsibilities-grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-                gap: 20px;
-                margin-top: 20px;
-            }
-
-            .ql-responsibility-card {
-                background: white;
-                border: 1px solid #e1e5e9;
-                border-radius: 8px;
-                padding: 20px;
-                box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-            }
-
-            .ql-responsibility-header {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                margin-bottom: 15px;
-            }
-
-            .ql-responsibility-header h3 {
-                margin: 0;
-                font-size: 18px;
-                font-weight: 600;
-            }
-
-            .ql-responsibility-description {
-                margin-bottom: 15px;
-                color: #555;
-            }
-
-            .ql-responsibility-tasks ul,
-            .ql-assignment-list {
-                list-style: none;
-                padding: 0;
-                margin: 10px 0;
-            }
-
-            .ql-responsibility-tasks li,
-            .ql-assignment-list li {
-                padding: 5px 0;
-                border-bottom: 1px solid #f0f0f0;
-            }
-
-            .ql-action-tags {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 5px;
-                margin-top: 10px;
-            }
-
-            .ql-action-tag {
-                background: #f0f0f0;
-                padding: 4px 8px;
-                border-radius: 4px;
-                font-size: 12px;
-                color: #555;
-            }
-
-            .ql-assignment-list li {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-            }
-
-            .ql-assigned-person {
-                font-weight: 600;
-            }
-
-            .ql-assignment-date {
-                font-size: 12px;
-                color: #6c757d;
-            }
-
-            .ql-no-assignments {
-                color: #999;
-                font-style: italic;
-                margin: 10px 0;
-            }
-
-            .ql-responsibility-actions-buttons {
-                margin-top: 15px;
-                text-align: right;
-            }
-            </style>
-        </div>
-        <?php
+        include QL_PLUGIN_PATH . 'templates/admin-responsibilities.php';
     }
 
     /**

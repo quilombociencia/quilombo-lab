@@ -11,6 +11,8 @@ O que ele faz no Moodle:
 - quando pedido no WordPress, cria os papéis Orientação, Operação, Comunicação, Documentação e Gestão que faltarem.
   Os papéis valem em cada trilha e no Moodle inteiro (papéis do coletivo). O papel Professor (Guia) passa a poder ser
   atribuído também no Moodle inteiro; nome e permissões dos papéis existentes não mudam.
+- informa ao WordPress quem criou cada trilha, pelo registro de atividades do Moodle. É essa pessoa que responde
+  inicialmente pelo projeto.
 
 ## Instalação manual
 

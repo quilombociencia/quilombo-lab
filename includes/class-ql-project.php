@@ -114,20 +114,8 @@ class QL_Project {
         
         $project_id = $wpdb->insert_id;
         
-        // Adicionar owner como membro admin com papel de Guia
+        // Quem cria participa do projeto e cuida dele
         $this->add_member($project_id, $project_data['owner_id'], 'manager');
-        
-        // Atribuir responsabilidade de Guia ao criador
-        if (class_exists('QL_Responsibility_System')) {
-            $responsibility_system = QL_Responsibility_System::get_instance();
-            $responsibility_system->assign_responsibility(
-                'guia',
-                'person',
-                $project_data['owner_id'],
-                'project',
-                $project_id
-            );
-        }
         
         // Criar círculo inicial associado ao projeto
         if (class_exists('QL_Instances')) {
@@ -348,24 +336,16 @@ class QL_Project {
             return false;
         }
         
-        // Verificar se tem pessoa com responsabilidade de Guia
-        if (class_exists('QL_Responsibility_System')) {
-            $responsibility_system = QL_Responsibility_System::get_instance();
-            
-            $has_guide = false;
-            foreach ($members as $member) {
-                if ($responsibility_system->has_responsibility($member->user_id, 'guia', 'project', $project_id)) {
-                    $has_guide = true;
-                    break;
-                }
-            }
-            
-            if (!$has_guide) {
-                return false;
+        // Alguém do círculo precisa guiar: quem criou o projeto ou quem tem o papel nele
+        $initial = QL_Responsibility_System::get_initial_people($project_id);
+        $roles = QL_Organizational_Roles::get_instance();
+        foreach ($members as $member) {
+            if (isset($initial[(int) $member->user_id]) || $roles->user_has_role($member->user_id, 'guia', 'project', $project_id)) {
+                return true;
             }
         }
         
-        return true;
+        return false;
     }
     
     /**

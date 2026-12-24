@@ -41,7 +41,8 @@ class QL_Scope {
     
     /**
      * Papéis que a pessoa exerce no projeto: os atribuídos nele e os que exerce por
-     * participar de um círculo ou núcleo responsável por ele.
+     * participar de uma instância com a responsabilidade correspondente, no projeto ou em todo o coletivo.
+     * Até uma instância assumir, quem criou o projeto exerce as responsabilidades dele.
      * Papel global vale também no Projeto do Coletivo, e nos demais só por essa instância.
      */
     public static function get_roles($user_id, $project_id) {
@@ -57,21 +58,7 @@ class QL_Scope {
             $user_id, $now, $project_id, (int) QL_Public::is_collective_project($project_id)
         ));
         
-        $through_instances = $wpdb->get_col($wpdb->prepare(
-            "SELECT DISTINCT resp.responsibility_key
-             FROM {$wpdb->prefix}ql_responsibilities resp
-             JOIN {$wpdb->prefix}ql_instances i ON i.id = resp.assignee_id AND i.status <> 'archived'
-             JOIN {$wpdb->prefix}ql_instance_members m ON m.instance_id = i.id AND m.user_id = %d AND m.status = 'active'
-             JOIN {$roles} r ON r.user_id = m.user_id AND r.role_key = resp.responsibility_key
-                AND r.is_active = 1 AND (r.expires_at IS NULL OR r.expires_at > %s)
-                AND (r.context_type = 'global' OR (r.context_type = 'project' AND r.context_id = i.project_id))
-             WHERE resp.status = 'active'
-             AND ((resp.assignee_type = 'circle' AND i.type = 'circulo') OR (resp.assignee_type = 'nucleus' AND i.type = 'nucleo'))
-             AND (resp.context_type = 'global' OR (resp.context_type = 'project' AND resp.context_id = %d))",
-            $user_id, $now, $project_id
-        ));
-        
-        return array_values(array_unique(array_merge($assigned, $through_instances)));
+        return array_values(array_unique(array_merge($assigned, QL_Responsibility_System::get_exercised($user_id, $project_id))));
     }
     
     private static function is_member($user_id, $project_id) {

@@ -173,21 +173,13 @@ class QL_Decision_Authority {
         
         // Verificar responsabilidades ativas
         if (class_exists('QL_Responsibility_System')) {
-            $responsibility_system = QL_Responsibility_System::get_instance();
-            $user_responsibilities = $responsibility_system->get_active_responsibilities([
-                'assignee_type' => 'person',
-                'assignee_id' => $user_id
-            ]);
-            
-            foreach ($user_responsibilities as $resp) {
-                $authority['responsibilities'][] = [
-                    'type' => $resp->responsibility_key,
-                    'context' => $resp->context_type,
-                    'context_id' => $resp->context_id
-                ];
+            // São das instâncias; a pessoa as exerce pelo papel que tem nelas
+            $scope = QL_Responsibility_System::get_scope((int) (is_array($context) ? $context['project_id'] ?? 0 : 0));
+            foreach (QL_Responsibility_System::get_exercised($user_id, $scope) as $key) {
+                $authority['responsibilities'][] = ['type' => $key, 'context' => $scope ? 'project' : 'global', 'context_id' => $scope ?: null];
                 
                 // Gestão tem maior autoridade
-                if ($resp->responsibility_key === 'gestao') {
+                if ($key === 'gestao') {
                     $authority['level'] = 'management';
                 }
             }
@@ -203,7 +195,9 @@ class QL_Decision_Authority {
             
             // Definir nível baseado nas instâncias
             if (!empty($user_instances)) {
-                $authority['level'] = 'participant';
+                if ($authority['level'] === 'none') {
+                    $authority['level'] = 'participant';
+                }
                 
                 foreach ($user_instances as $instance) {
                     if ($instance['type'] === 'assembleia') {
