@@ -395,9 +395,10 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                 return $i->type === 'circulo' && (isset($i->trilha_id) && $i->trilha_id == 1) && $i->status === 'active'; 
             });
             
-            // Verificar se todas as responsabilidades estão atribuídas
-            // No modelo: quando há 1+ círculo na trilha do coletivo, as responsabilidades podem ser atribuídas
-            $responsibilities_assigned = count($circulos_coletivo) >= 1;
+            // No modelo descentralizado, cada responsabilidade está com ao menos uma instância
+            $responsibilities_total = count(QL_Responsibility_System::RESPONSIBILITIES);
+            $responsibilities_count = count(array_unique(array_column(QL_Responsibility_System::get_active(), 'responsibility_key')));
+            $responsibilities_assigned = $responsibilities_count === $responsibilities_total;
             
             // Verificar se existe assembleia ativa (prioridade máxima)
             if (!empty($assembleias_ativas)) {
@@ -485,7 +486,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                             </li>
                             <li class="<?php echo $responsibilities_assigned ? 'completed' : 'pending'; ?>">
                                 <span class="dashicons dashicons-<?php echo $responsibilities_assigned ? 'yes' : 'marker'; ?>"></span>
-                                Responsabilidades atribuídas (círculo do coletivo criado)
+                                Todas as <a href="<?php echo esc_url(admin_url('admin.php?page=quilombo-lab-responsibilities')); ?>">responsabilidades</a> atribuídas a instâncias (atual: <?php echo $responsibilities_count; ?> de <?php echo $responsibilities_total; ?>)
                             </li>
                         </ul>
                         
