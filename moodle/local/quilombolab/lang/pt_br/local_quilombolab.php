@@ -3,6 +3,11 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['activity'] = 'atividade da trilha';
 $string['balance'] = 'Saldo';
+$string['coursetype'] = 'Tipo da trilha';
+$string['coursetype_help'] = 'Define a categoria da trilha e o quadro do projeto dela no Laboratório.
+
+Ao salvar, a trilha vai para a categoria do tipo escolhido. Se a categoria do campo abaixo já for desse tipo, como uma subcategoria, ela é mantida.';
+$string['coursetype_required'] = 'Escolha o tipo da trilha.';
 $string['due'] = 'até {$a}';
 $string['expenses'] = 'Investido';
 $string['finance'] = 'Finanças';
@@ -33,5 +38,13 @@ $string['tasksdone'] = '{$a->done} de {$a->total} tarefas concluídas';
 $string['tasks_error'] = 'Não foi possível buscar suas tarefas agora. Tente de novo em alguns minutos.';
 $string['tasks_none'] = 'Nenhuma tarefa aberta para você.';
 $string['tasks_notlinked'] = 'Sua conta do Moodle ainda não está ligada a uma conta do site.';
+$string['type_aprendizagem'] = 'Aprendizagem';
+$string['type_aprendizagem_desc'] = 'para adquirir conhecimentos e desenvolver habilidades.';
+$string['type_assembleia'] = 'Assembleia';
+$string['type_assembleia_desc'] = 'para uma assembleia do coletivo, que vale entre as datas de início e de fim da trilha.';
+$string['type_criacao'] = 'Criação';
+$string['type_criacao_desc'] = 'para criar, construir e organizar projetos.';
+$string['type_pesquisa'] = 'Pesquisa';
+$string['type_pesquisa_desc'] = 'para investigar problemas e buscar soluções.';
 $string['youarein'] = 'você participa';
 $string['yours'] = 'Para você';

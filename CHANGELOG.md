@@ -5,6 +5,16 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-24
+
+### Adicionado
+- Campo "Tipo da trilha" no formulário do Moodle, com uma explicação de cada tipo: Aprendizagem, Pesquisa, Criação ou Assembleia. É obrigatório em trilhas novas. Ao salvar, a trilha vai para a categoria do tipo escolhido, e o projeto nasce com o quadro certo. Requer Moodle 4.4 ou mais novo
+- Complemento do Moodle 1.6.0
+
+### Corrigido
+- Trilha da categoria Aprendizagem com "arte", "design" ou "pesquisa" no nome virava Criação ou Pesquisa. Agora vale a categoria, e o nome só conta quando ela não diz o tipo. Projetos existentes não mudam até a trilha mudar de categoria
+- A primeira categoria do Moodle era sempre tratada como Aprendizagem, mesmo com outro nome
+
 ## [1.13.0] - 2026-12-24
 
 ### Adicionado
