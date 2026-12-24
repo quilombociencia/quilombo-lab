@@ -291,6 +291,10 @@ class QL_Public {
                                     </div>
                                 <?php endif; ?>
 
+                                <?php if (!empty($task['moodle_total'])): ?>
+                                    <div>🎓 <?php echo esc_html(QL_Moodle_Tasks::progress_text($task['moodle_done'], $task['moodle_total'])); ?></div>
+                                <?php endif; ?>
+
                                 <?php if (!empty($task['due_date'])): ?>
                                     <div class="ql-public-task-due-date <?php echo (strtotime($task['due_date']) < time()) ? 'overdue' : ''; ?>">
                                         <i class="fas fa-calendar"></i>

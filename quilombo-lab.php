@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.10.0
+ * Version: 1.11.0
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,9 +23,9 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.10.0'); // manter igual a Version no cabeçalho
+define('QL_PLUGIN_VERSION', '1.11.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.7.0');
+define('QL_DB_VERSION', '1.8.0');
 
 /**
  * Classe principal do plugin
@@ -176,6 +176,9 @@ class QuilomboLaboratorio {
             'class-ql-calendar.php',
             'class-ql-reports.php',
             'class-ql-moodle-integration.php',
+            'class-ql-assemblies.php',
+            'class-ql-moodle-tasks.php',
+            'class-ql-moodle-notices.php',
             'class-ql-moodle-installer.php',
             'class-ql-moodle-push.php',
             'class-ql-moodle-roles.php',
@@ -304,6 +307,15 @@ class QuilomboLaboratorio {
         }
         
         // Instalação do complemento no Moodle
+        if (class_exists('QL_Moodle_Tasks')) {
+            QL_Moodle_Tasks::get_instance();
+        }
+        if (class_exists('QL_Assemblies')) {
+            QL_Assemblies::get_instance();
+        }
+        if (class_exists('QL_Moodle_Notices')) {
+            QL_Moodle_Notices::get_instance();
+        }
         if (class_exists('QL_Moodle_Installer')) {
             QL_Moodle_Installer::get_instance();
         }
@@ -908,6 +920,8 @@ class QuilomboLaboratorio {
         // Remover cron jobs
         wp_clear_scheduled_hook('ql_daily_cleanup');
         wp_clear_scheduled_hook('ql_moodle_groups_sync');
+        wp_clear_scheduled_hook('ql_moodle_notices');
+        wp_unschedule_hook('ql_assembly_dates');
         
         // Flush rewrite rules
         flush_rewrite_rules();

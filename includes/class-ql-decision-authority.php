@@ -200,7 +200,7 @@ class QL_Decision_Authority {
                 }
                 
                 foreach ($user_instances as $instance) {
-                    if ($instance['type'] === 'assembleia') {
+                    if ($instance['type'] === 'assembleia' && $instance['status'] === 'active') {
                         $authority['level'] = 'assembly_member';
                     }
                 }

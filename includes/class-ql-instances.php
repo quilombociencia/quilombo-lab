@@ -466,6 +466,9 @@ class QL_Instances {
         
         // Lógica específica por tipo
         switch ($instance->type) {
+            case 'assembleia':
+                return; // As datas é que definem, não o número de participantes
+                
             case 'circulo':
                 if ($member_count === 0) {
                     $new_status = 'empty';
@@ -722,7 +725,7 @@ class QL_Instances {
      * Sincronizar os grupos das trilhas do Moodle: cada grupo é um círculo do projeto da trilha.
      * O círculo de um grupo excluído é arquivado. Agrupamentos viram núcleos.
      */
-    public function import_from_moodle_groups($course_id = null) {
+    public function import_from_moodle_groups($course_id = null, $wait = 0) {
         global $wpdb;
         
         if (!class_exists('QL_Moodle_Integration')) {
@@ -749,7 +752,7 @@ class QL_Instances {
         
         // Evita que o cron e o botão criem o mesmo círculo ao mesmo tempo
         $lock = $wpdb->prefix . 'ql_moodle_groups';
-        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock))) {
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lock, $wait))) {
             return new WP_Error('sync_running', 'Já existe uma sincronização de grupos em andamento');
         }
         

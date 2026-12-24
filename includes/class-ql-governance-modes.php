@@ -127,6 +127,19 @@ class QL_Governance_Modes {
      * Obter modo atual de governança para um coletivo
      */
     public function get_current_mode($coletivo_id = null) {
+        $current = $this->get_saved_mode($coletivo_id);
+        // Sem uma assembleia que o sustente, o Modo Assembleia não vale
+        if ($current['mode'] === 'assembly' && !$this->is_open_assembly($current['active_assembly_id'])) {
+            $current['active_assembly_id'] = $this->get_running_assembly_id() ?: null;
+            if (!$current['active_assembly_id']) {
+                $previous = $current['settings']['previous_mode'] ?? 'inactive';
+                $current['mode'] = $previous === 'assembly' ? 'inactive' : $previous;
+            }
+        }
+        return $current;
+    }
+    
+    private function get_saved_mode($coletivo_id = null) {
         global $wpdb;
         
         if (!$coletivo_id) {
@@ -157,12 +170,23 @@ class QL_Governance_Modes {
         ];
     }
     
+    private function is_open_assembly($assembly_id) {
+        $assembly = $assembly_id ? QL_Instances::get_instance()->get_instance_by_id($assembly_id) : null;
+        return $assembly && $assembly->type === 'assembleia' && !in_array($assembly->status, ['archived', 'completed'], true);
+    }
+    
+    /** Assembleia em andamento, fora a indicada; 0 se não há */
+    private function get_running_assembly_id($except_id = 0) {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}ql_instances WHERE type = 'assembleia' AND status = 'active' AND id <> %d ORDER BY id LIMIT 1", $except_id
+        ));
+    }
+    
     /**
      * Definir modo de governança
      */
     public function set_governance_mode($coletivo_id, $mode, $settings = []) {
-        global $wpdb;
-        
         // Validar modo
         if (!isset(self::GOVERNANCE_MODES[$mode])) {
             return new WP_Error('invalid_mode', 'Modo de governança inválido');
@@ -173,6 +197,46 @@ class QL_Governance_Modes {
             return new WP_Error('insufficient_permissions', 'Permissões insuficientes para alterar modo de governança');
         }
         
+        // O Modo Assembleia é sempre o de uma assembleia
+        if ($mode === 'assembly' && empty($settings['active_assembly_id'])) {
+            $assembly_id = $this->get_running_assembly_id();
+            return $assembly_id
+                ? $this->start_assembly_mode($coletivo_id, $assembly_id)
+                : new WP_Error('no_active_assembly', __('Nenhuma assembleia em andamento. O Modo Assembleia começa na data de início da trilha da assembleia', 'quilombo-lab'));
+        }
+        
+        return $this->save_mode($coletivo_id, $mode, $settings);
+    }
+    
+    /**
+     * Entrar no Modo Assembleia quando uma assembleia começa e sair quando ela termina, pelas datas da trilha.
+     * Havendo outra em andamento, o modo passa a ser o dela.
+     */
+    public function follow_assembly($assembly_id, $is_active) {
+        $coletivo_id = $this->get_default_coletivo_id();
+        $state = $this->get_saved_mode($coletivo_id);
+        $previous_mode = $state['mode'] === 'assembly' ? ($state['settings']['previous_mode'] ?? 'inactive') : $state['mode'];
+        
+        if (!$is_active) {
+            if ($state['mode'] !== 'assembly' || (int) $state['active_assembly_id'] !== (int) $assembly_id) {
+                return;
+            }
+            $next_id = $this->get_running_assembly_id($assembly_id);
+            do_action('ql_assembly_ended', $assembly_id, $coletivo_id);
+            if (!$next_id) {
+                $this->save_mode($coletivo_id, $previous_mode, ['assembly_end_time' => current_time('mysql'), 'last_assembly_id' => $assembly_id]);
+                return;
+            }
+            $assembly_id = $next_id;
+        }
+        $this->save_mode($coletivo_id, 'assembly', [
+            'active_assembly_id' => $assembly_id, 'assembly_start_time' => current_time('mysql'), 'previous_mode' => $previous_mode
+        ]);
+        do_action('ql_assembly_started', $assembly_id, $coletivo_id);
+    }
+    
+    private function save_mode($coletivo_id, $mode, $settings) {
+        global $wpdb;
         $old_mode = $this->get_current_mode($coletivo_id);
         
         // Preparar dados
@@ -216,10 +280,11 @@ class QL_Governance_Modes {
         }
         
         // Definir modo assembleia
+        $current = $this->get_current_mode($coletivo_id);
         $settings = [
             'active_assembly_id' => $assembly_id,
             'assembly_start_time' => current_time('mysql'),
-            'previous_mode' => $this->get_current_mode($coletivo_id)['mode']
+            'previous_mode' => $current['mode'] === 'assembly' ? ($current['settings']['previous_mode'] ?? 'inactive') : $current['mode']
         ];
         
         $result = $this->set_governance_mode($coletivo_id, 'assembly', $settings);
@@ -303,7 +368,9 @@ class QL_Governance_Modes {
         $assembly = $instances->get_instance_by_id($assembly_id);
         
         // Obter todas as instâncias do coletivo
-        $all_instances = $this->get_coletivo_instances($coletivo_id);
+        $all_instances = array_values(array_filter($this->get_coletivo_instances($coletivo_id), function($instance) use ($assembly_id) {
+            return (int) $instance->id !== (int) $assembly_id; // Já está no centro
+        }));
         $all_members = $this->get_coletivo_members($coletivo_id);
         
         // Calcular participação ativa na assembleia
@@ -748,7 +815,7 @@ class QL_Governance_Modes {
         
         $coletivo_id = intval($_POST['coletivo_id'] ?? 1);
         $mode = sanitize_text_field($_POST['mode']);
-        $settings = $_POST['settings'] ? json_decode(stripslashes($_POST['settings']), true) : [];
+        $settings = !empty($_POST['settings']) ? json_decode(stripslashes($_POST['settings']), true) : [];
         
         $result = $this->set_governance_mode($coletivo_id, $mode, $settings);
         
@@ -771,6 +838,8 @@ class QL_Governance_Modes {
         $coletivo_id = intval($_POST['coletivo_id'] ?? 1);
         $mode = sanitize_text_field($_POST['mode'] ?? '');
         
+        // O horário de uma assembleia pode ter chegado sem que a rotina agendada tenha rodado
+        QL_Assemblies::get_instance()->refresh();
         $graph_data = $this->get_governance_graph_data($coletivo_id, $mode ?: null);
         
         if (is_wp_error($graph_data)) {

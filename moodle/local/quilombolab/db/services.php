@@ -20,4 +20,10 @@ $functions = [
         'type' => 'read',
         'capabilities' => 'moodle/role:assign',
     ],
+    'local_quilombolab_get_activities' => [
+        'classname' => 'local_quilombolab\external\get_activities',
+        'description' => 'Lists the activities with completion tracking of each course, and who completed them.',
+        'type' => 'read',
+        'capabilities' => 'moodle/role:assign',
+    ],
 ];

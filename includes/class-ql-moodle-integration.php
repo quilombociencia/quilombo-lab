@@ -26,6 +26,55 @@ class QL_Moodle_Integration {
         'creation' => 'criacao'
     ];
     
+    /** A categoria da trilha em processamento não pôde ser lida no Moodle */
+    private $category_unknown = false;
+    
+    /** Quadro inicial de cada tipo de trilha */
+    const BOARD_TEMPLATES = [
+        'aprendizagem' => [
+            'name' => 'Trilha de Aprendizagem',
+            'columns' => [
+                ['name' => 'Planejamento', 'color' => '#e74c3c'],
+                ['name' => 'Estudando', 'color' => '#f39c12'],
+                ['name' => 'Praticando', 'color' => '#3498db'],
+                ['name' => 'Revisão', 'color' => '#9b59b6'],
+                ['name' => 'Concluído', 'color' => '#27ae60']
+            ]
+        ],
+        'pesquisa' => [
+            'name' => 'Metodologia de Pesquisa',
+            'columns' => [
+                ['name' => 'Questão de Pesquisa', 'color' => '#9b59b6'],
+                ['name' => 'Coleta de Dados', 'color' => '#e67e22'],
+                ['name' => 'Análise', 'color' => '#2980b9'],
+                ['name' => 'Validação', 'color' => '#16a085'],
+                ['name' => 'Publicação', 'color' => '#27ae60']
+            ]
+        ],
+        'criacao' => [
+            'name' => 'Desenvolvimento de Projeto',
+            'columns' => [
+                ['name' => 'Problema', 'color' => '#e74c3c'],
+                ['name' => 'Ideação', 'color' => '#f1c40f'],
+                ['name' => 'Planejamento', 'color' => '#e67e22'],
+                ['name' => 'Desenvolvimento', 'color' => '#3498db'],
+                ['name' => 'Avaliação', 'color' => '#9b59b6'],
+                ['name' => 'Concluída', 'color' => '#27ae60']
+            ]
+        ],
+        'assembleia' => [
+            'name' => 'Assembleia',
+            'columns' => [
+                ['name' => 'Proposta', 'color' => '#9b59b6'],
+                ['name' => 'Convocação', 'color' => '#e67e22'],
+                ['name' => 'Pauta', 'color' => '#3498db'],
+                ['name' => 'Deliberação', 'color' => '#e74c3c'],
+                ['name' => 'Encaminhamentos', 'color' => '#16a085'],
+                ['name' => 'Concluída', 'color' => '#27ae60']
+            ]
+        ]
+    ];
+    
     public static function get_instance() {
         if (self::$instance === null) {
             self::$instance = new self();
@@ -650,6 +699,47 @@ class QL_Moodle_Integration {
      * Sincronizar cursos do Moodle
      */
     public function sync_courses_from_moodle() {
+        return $this->with_courses_lock(60, function() {
+            return $this->sync_courses_unlocked();
+        }) ?: ['success' => false, 'message' => 'Já há uma sincronização de trilhas em andamento'];
+    }
+    
+    /**
+     * Criar ou atualizar o projeto de uma trilha. Lança exceção se ela não puder ser lida.
+     * @return array|null null se outra sincronização de trilhas não terminou no tempo de espera
+     */
+    public function sync_course($course_id, $wait = 0) {
+        return $this->with_courses_lock($wait, function() use ($course_id) {
+            $this->ensure_mappings_table();
+            $this->ensure_meta_table();
+            $courses = $this->call_moodle_api('core_course_get_courses', ['options[ids][0]' => (int) $course_id]);
+            if (!isset($courses[0]['id']) || (int) $courses[0]['id'] !== (int) $course_id) {
+                throw new Exception('Trilha não encontrada no Moodle');
+            }
+            $result = $this->process_moodle_course($this->add_course_images($courses)[0]);
+            // O fundo na Gestão Coletiva acompanha o nome e a situação do projeto
+            QL_GC_Integration::get_instance()->sync_fund($result['project_id']);
+            return $result;
+        });
+    }
+    
+    /**
+     * Duas sincronizações ao mesmo tempo criariam dois projetos para a mesma trilha
+     */
+    private function with_courses_lock($wait, $callback) {
+        global $wpdb;
+        $lock = $wpdb->prefix . 'ql_moodle_courses';
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lock, $wait))) {
+            return null;
+        }
+        try {
+            return $callback();
+        } finally {
+            $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+    
+    private function sync_courses_unlocked() {
         error_log('QL Moodle Sync: Iniciando sincronização');
         
         // Garantir que as tabelas estão criadas
@@ -827,6 +917,7 @@ class QL_Moodle_Integration {
         error_log("QL Moodle: Descrição do curso (summary): " . ($summary ? "'{$summary_preview}'" : 'VAZIA'));
         
         // Determinar tipo de trilha baseado no nome/categoria
+        $this->category_unknown = false;
         $trilha_type = $this->detect_trilha_type($course);
         
         // Verificar se é o projeto coletivo (apenas um por vez)
@@ -844,6 +935,11 @@ class QL_Moodle_Integration {
         // Verificar se já existe projeto mapeado
         $existing_mapping = $this->get_course_mapping($course['id']);
         
+        // O Moodle não informou a categoria: a trilha continua com o tipo que tinha
+        if ($this->category_unknown && !empty($existing_mapping->trilha_type)) {
+            $trilha_type = $existing_mapping->trilha_type;
+        }
+        
         if ($existing_mapping) {
             error_log("QL Moodle: Curso {$course['id']} já mapeado para projeto {$existing_mapping->ql_project_id}");
             
@@ -858,6 +954,7 @@ class QL_Moodle_Integration {
                 // Atualizar projeto existente
                 $project_id = $this->update_project_from_course($course, $trilha_type, $existing_mapping->ql_project_id);
                 $this->update_course_mapping($course['id'], $course, $project_id, $trilha_type);
+                QL_Assemblies::get_instance()->sync_from_course($project_id, $course, $trilha_type);
                 
                 return ['created' => false, 'project_id' => $project_id];
             } else {
@@ -882,6 +979,7 @@ class QL_Moodle_Integration {
                 if ($is_collective_course) {
                     $this->configure_as_collective_trail($project_id, $course);
                 }
+                QL_Assemblies::get_instance()->sync_from_course($project_id, $course, $trilha_type);
                 
                 return ['created' => true, 'project_id' => $project_id, 'is_collective' => $is_collective_course];
             } else {
@@ -1026,6 +1124,13 @@ class QL_Moodle_Integration {
             $category_path = $this->get_category_path($category_info);
             error_log("QL Moodle Debug: Caminho da categoria: " . json_encode($category_path, JSON_UNESCAPED_UNICODE));
             
+            // A categoria Assembleia vale em qualquer nível, mesmo dentro de outra
+            foreach ($category_path as $cat) {
+                if (strpos(strtolower(remove_accents($cat['name'])), 'assembleia') !== false) {
+                    return QL_Assemblies::TYPE;
+                }
+            }
+            
             // Primeiro, verificar se alguma categoria no caminho indica o tipo específico
             error_log("QL Moodle Debug: Analisando caminho para tipo específico...");
             $detected_type = $this->analyze_category_path_for_type($category_path);
@@ -1075,12 +1180,6 @@ class QL_Moodle_Integration {
      */
     private function analyze_category_path_for_type($category_path) {
         foreach ($category_path as $cat) {
-            // Verificar se há tipo inferido (do fallback)
-            if (isset($cat['inferred_type'])) {
-                error_log("QL Moodle Debug: Usando tipo inferido: {$cat['inferred_type']}");
-                return $cat['inferred_type'];
-            }
-            
             $cat_name = strtolower($cat['name']);
             error_log("QL Moodle Debug: Analisando nome da categoria: {$cat_name}");
             
@@ -1221,6 +1320,8 @@ class QL_Moodle_Integration {
         if ($db_result) {
             return $db_result;
         }
+        
+        $this->category_unknown = true;
         
         // Fallback 2: usar método de detecção simplificado baseado em IDs conhecidos
         error_log("QL Moodle Debug: Tentando fallback de detecção por IDs conhecidos...");
@@ -1633,13 +1734,6 @@ class QL_Moodle_Integration {
             return $category_info;
         }
         
-        // Tentar inferir baseado em padrões comuns de ID
-        $inferred = $this->infer_category_by_id_pattern($category_id);
-        if ($inferred) {
-            error_log("QL Moodle Debug: Categoria inferida por padrão: " . json_encode($inferred, JSON_UNESCAPED_UNICODE));
-            return $inferred;
-        }
-        
         error_log("QL Moodle Debug: Nenhum padrão conhecido encontrado para categoria {$category_id}");
         return null;
     }
@@ -1660,38 +1754,6 @@ class QL_Moodle_Integration {
         ];
         
         return array_merge($default_mappings, $saved_mappings);
-    }
-    
-    /**
-     * Inferir informações da categoria baseado em padrões de ID
-     */
-    private function infer_category_by_id_pattern($category_id) {
-        // Criar uma categoria genérica para análise posterior
-        // O importante é ter algo para análise de nome
-        
-        // Baseado nos IDs observados no diagnóstico, fazer inferências educadas
-        $patterns = [
-            // IDs 10-19: possivelmente relacionados a pesquisa
-            range(10, 19) => ['type' => 'pesquisa', 'name' => 'Trilhas de Pesquisa'],
-            // IDs 20-29: possivelmente relacionados a criação  
-            range(20, 29) => ['type' => 'criacao', 'name' => 'Trilhas de Criação'],
-            // IDs específicos observados
-            [13] => ['type' => 'criacao', 'name' => 'Trilhas de Criação'],
-            [15] => ['type' => 'pesquisa', 'name' => 'Trilhas de Pesquisa'],
-        ];
-        
-        foreach ($patterns as $ids => $info) {
-            if (in_array($category_id, $ids)) {
-                return [
-                    'id' => $category_id,
-                    'name' => $info['name'],
-                    'parent' => 0,
-                    'inferred_type' => $info['type']
-                ];
-            }
-        }
-        
-        return null;
     }
     
     /**
@@ -1847,42 +1909,7 @@ class QL_Moodle_Integration {
     private function create_default_board_for_trilha($project_id, $trilha_type) {
         global $wpdb;
         
-        // Templates de quadros por tipo de trilha
-        $templates = [
-            'aprendizagem' => [
-                'name' => 'Trilha de Aprendizagem',
-                'columns' => [
-                    ['name' => 'Planejamento', 'color' => '#e74c3c'],
-                    ['name' => 'Estudando', 'color' => '#f39c12'],
-                    ['name' => 'Praticando', 'color' => '#3498db'],
-                    ['name' => 'Revisão', 'color' => '#9b59b6'],
-                    ['name' => 'Concluído', 'color' => '#27ae60']
-                ]
-            ],
-            'pesquisa' => [
-                'name' => 'Metodologia de Pesquisa',
-                'columns' => [
-                    ['name' => 'Questão de Pesquisa', 'color' => '#9b59b6'],
-                    ['name' => 'Coleta de Dados', 'color' => '#e67e22'],
-                    ['name' => 'Análise', 'color' => '#2980b9'],
-                    ['name' => 'Validação', 'color' => '#16a085'],
-                    ['name' => 'Publicação', 'color' => '#27ae60']
-                ]
-            ],
-            'criacao' => [
-                'name' => 'Desenvolvimento de Projeto',
-                'columns' => [
-                    ['name' => 'Problema', 'color' => '#e74c3c'],
-                    ['name' => 'Ideação', 'color' => '#f1c40f'],
-                    ['name' => 'Planejamento', 'color' => '#e67e22'],
-                    ['name' => 'Desenvolvimento', 'color' => '#3498db'],
-                    ['name' => 'Avaliação', 'color' => '#9b59b6'],
-                    ['name' => 'Concluída', 'color' => '#27ae60']
-                ]
-            ]
-        ];
-        
-        $template = $templates[$trilha_type] ?? $templates['aprendizagem'];
+        $template = self::BOARD_TEMPLATES[$trilha_type] ?? self::BOARD_TEMPLATES['aprendizagem'];
         
         // Criar quadro
         $board_data = [
@@ -1954,42 +1981,7 @@ class QL_Moodle_Integration {
         
         error_log("QL Moodle: Atualizando quadro {$board_id} para tipo de trilha: {$trilha_type}");
         
-        // Templates de quadros por tipo de trilha (mesmo da função create_default_board_for_trilha)
-        $templates = [
-            'aprendizagem' => [
-                'name' => 'Trilha de Aprendizagem',
-                'columns' => [
-                    ['name' => 'Planejamento', 'color' => '#e74c3c'],
-                    ['name' => 'Estudando', 'color' => '#f39c12'],
-                    ['name' => 'Praticando', 'color' => '#3498db'],
-                    ['name' => 'Revisão', 'color' => '#9b59b6'],
-                    ['name' => 'Concluído', 'color' => '#27ae60']
-                ]
-            ],
-            'pesquisa' => [
-                'name' => 'Metodologia de Pesquisa',
-                'columns' => [
-                    ['name' => 'Questão de Pesquisa', 'color' => '#9b59b6'],
-                    ['name' => 'Coleta de Dados', 'color' => '#e67e22'],
-                    ['name' => 'Análise', 'color' => '#2980b9'],
-                    ['name' => 'Validação', 'color' => '#16a085'],
-                    ['name' => 'Publicação', 'color' => '#27ae60']
-                ]
-            ],
-            'criacao' => [
-                'name' => 'Desenvolvimento de Projeto',
-                'columns' => [
-                    ['name' => 'Problema', 'color' => '#e74c3c'],
-                    ['name' => 'Ideação', 'color' => '#f1c40f'],
-                    ['name' => 'Planejamento', 'color' => '#e67e22'],
-                    ['name' => 'Desenvolvimento', 'color' => '#3498db'],
-                    ['name' => 'Avaliação', 'color' => '#9b59b6'],
-                    ['name' => 'Concluída', 'color' => '#27ae60']
-                ]
-            ]
-        ];
-        
-        $template = $templates[$trilha_type] ?? $templates['aprendizagem'];
+        $template = self::BOARD_TEMPLATES[$trilha_type] ?? self::BOARD_TEMPLATES['aprendizagem'];
         
         // Atualizar nome do quadro
         $wpdb->update(
@@ -2445,6 +2437,7 @@ class QL_Moodle_Integration {
         if ($can_enrol) {
             $enrolled += $this->enrol_new_members($project_id, $course_id, $enrolled_moodle_ids);
         }
+        QL_Assemblies::get_instance()->sync_members($project_id, array_keys($enrolled), $complete);
         
         // Papel global e papel na trilha do site são atribuições diferentes no Moodle, e aqui também
         if ($is_collective) {
@@ -2708,28 +2701,34 @@ class QL_Moodle_Integration {
     }
     
     /**
-     * Sincronizar as inscrições e os papéis de todas as trilhas com os projetos
+     * Sincronizar as inscrições e os papéis das trilhas com os projetos
+     * @param int[] $course_ids vazio para todas. As rotinas agendadas passam ''
+     * @param int $wait segundos a esperar por outra sincronização em andamento
      */
-    public function sync_enrolments() {
+    public function sync_enrolments($course_ids = [], $wait = 0) {
         global $wpdb;
         
         // Duas sincronizações ao mesmo tempo poderiam repetir envios
-        if (!$wpdb->get_var("SELECT GET_LOCK('ql_moodle_enrolments', 0)")) {
-            return ['success' => false, 'message' => 'Já há uma sincronização em andamento'];
+        if (!$wpdb->get_var($wpdb->prepare("SELECT GET_LOCK('ql_moodle_enrolments', %d)", $wait))) {
+            return ['success' => false, 'busy' => true, 'message' => 'Já há uma sincronização em andamento'];
         }
         
+        $course_ids = array_filter(array_map('intval', (array) $course_ids));
         $push = QL_Moodle_Push::get_instance();
         $push->start_report();
         
         try {
-            return $this->sync_enrolments_unlocked();
+            return $this->sync_enrolments_unlocked($course_ids);
         } finally {
-            $push->save_report('enrolments');
+            // O relatório é o de todas as trilhas
+            if (!$course_ids) {
+                $push->save_report('enrolments');
+            }
             $wpdb->query("SELECT RELEASE_LOCK('ql_moodle_enrolments')");
         }
     }
     
-    private function sync_enrolments_unlocked() {
+    private function sync_enrolments_unlocked($course_ids) {
         global $wpdb;
         
         // Buscar todos os projetos que têm curso Moodle associado
@@ -2737,6 +2736,7 @@ class QL_Moodle_Integration {
             SELECT p.id as project_id, p.name as project_name, p.moodle_course_id 
             FROM {$wpdb->prefix}ql_projects p 
             WHERE p.moodle_course_id IS NOT NULL AND p.moodle_course_id > 0
+            " . ($course_ids ? 'AND p.moodle_course_id IN (' . implode(',', $course_ids) . ')' : '') . "
             ORDER BY p.id
         ");
         
@@ -2780,7 +2780,7 @@ class QL_Moodle_Integration {
         QL_Project_Authors::get_instance()->ensure_categories();
         
         // A rotina roda a cada 15 minutos: registrar os problemas só quando mudarem
-        if ($stats['errors'] !== get_option('ql_moodle_enrolment_errors', [])) {
+        if (!$course_ids && $stats['errors'] !== get_option('ql_moodle_enrolment_errors', [])) {
             update_option('ql_moodle_enrolment_errors', $stats['errors'], false);
             foreach ($stats['errors'] as $error) {
                 error_log('QL Moodle: ' . $error);
@@ -2820,6 +2820,19 @@ class QL_Moodle_Integration {
                 $wpdb->update($wpdb->prefix . 'ql_projects', ['creator_id' => (int) $user_id], ['id' => $projects[$row['courseid']]->id]);
             }
         }
+    }
+    
+    /**
+     * Atividades acompanhadas de uma trilha, com quem concluiu cada uma. Lança exceção se não puderem ser lidas.
+     * @return array|null null se o Moodle não respondeu sobre esta trilha
+     */
+    public function get_course_activities($course_id) {
+        foreach ((array) $this->call_moodle_api('local_quilombolab_get_activities', ['courseids[0]' => (int) $course_id]) as $course) {
+            if ((int) ($course['courseid'] ?? 0) === (int) $course_id && isset($course['activities'])) {
+                return $course['activities'];
+            }
+        }
+        return null;
     }
     
     /**
@@ -2994,7 +3007,9 @@ class QL_Moodle_Integration {
             'body' => $post_data,
             'timeout' => 30,
             'headers' => [
-                'User-Agent' => 'Quilombo-Laboratorio-Plugin/1.0'
+                'User-Agent' => 'Quilombo-Laboratorio-Plugin/1.0',
+                // O Moodle não precisa avisar das mudanças que nós mesmos fazemos
+                'X-Quilombo-Lab' => '1'
             ]
         ]);
         
@@ -3048,7 +3063,8 @@ class QL_Moodle_Integration {
         $colors = [
             'aprendizagem' => '#3498db',
             'pesquisa' => '#9b59b6',
-            'criacao' => '#e67e22'
+            'criacao' => '#e67e22',
+            'assembleia' => '#f39c12'
         ];
         
         return $colors[$type] ?? $colors['aprendizagem'];
