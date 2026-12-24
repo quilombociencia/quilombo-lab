@@ -181,6 +181,11 @@ class QL_Moodle_Installer {
             sanitize_text_field($result['service']), count($result['added'])
         )];
         
+        $categories = array_map('sanitize_text_field', $result['categories'] ?? []);
+        $this->steps[] = [true, $categories
+            ? sprintf(__('Categorias criadas no Moodle: %s', 'quilombo-lab'), implode(', ', $categories))
+            : __('As categorias Aprendizagem, Pesquisa, Criação e Assembleia já existem no Moodle', 'quilombo-lab')];
+        
         $notice = (int) ($result['notice'] ?? 0);
         $this->steps[] = $notice === 200
             ? [true, __('Avisos imediatos do Moodle funcionando', 'quilombo-lab')]

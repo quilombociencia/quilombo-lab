@@ -9,6 +9,7 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec
 
 ### Adicionado
 - Avisos imediatos do Moodle: quando uma trilha é criada ou alterada, ou quando mudam nela inscrições, papéis ou grupos, só ela é sincronizada, na hora. A verificação a cada 15 minutos continua
+- O complemento do Moodle cria as categorias Aprendizagem, Pesquisa, Criação e Assembleia, se não existirem
 - Complemento do Moodle 1.2.0: envia os avisos, assinados e sem dados de pessoas, e ganha uma página de configuração para quando o Moodle está em outro servidor
 
 ## [1.10.0] - 2026-12-24

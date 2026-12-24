@@ -8,6 +8,8 @@ O que ele faz no Moodle:
 - liga os serviços web e o protocolo REST;
 - acrescenta as funções necessárias ao serviço do token já usado pelo WordPress ou, se não houver, cria o serviço
   "Quilombo Lab" e um token da administração limitado a essas funções;
+- cria as categorias Aprendizagem, Pesquisa, Criação e Assembleia, se não existirem com esses nomes ou como
+  "Trilhas de ...", em qualquer nível. As existentes não mudam;
 - quando pedido no WordPress, cria os papéis Orientação, Operação, Comunicação, Documentação e Gestão que faltarem.
   Os papéis valem em cada trilha e no Moodle inteiro (papéis do coletivo). O papel Professor (Guia) passa a poder ser
   atribuído também no Moodle inteiro; nome e permissões dos papéis existentes não mudam.

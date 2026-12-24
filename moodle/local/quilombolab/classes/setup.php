@@ -38,6 +38,49 @@ class setup {
         'local_quilombolab_get_course_creators',
     ];
 
+    /** Categorias que definem o tipo da trilha e do projeto: chave => [nome, descrição]. */
+    const CATEGORIES = [
+        'aprendizagem' => ['Aprendizagem', 'Trilhas para adquirir conhecimentos e desenvolver habilidades.'],
+        'pesquisa' => ['Pesquisa', 'Trilhas para investigar problemas e buscar soluções.'],
+        'criacao' => ['Criação', 'Trilhas para criar, construir e organizar projetos.'],
+        'assembleia' => ['Assembleia', 'Trilhas das assembleias do coletivo.'],
+    ];
+
+    /**
+     * Criar as categorias que faltam. Devolve os nomes das criadas.
+     *
+     * Vale como existente a que tem o mesmo nome em qualquer nível, sem diferenciar acentos nem maiúsculas, também como
+     * "Trilhas de ...", e a já conhecida que tenha mudado de nome. Nenhuma categoria existente é alterada.
+     */
+    public static function ensure_categories(): array {
+        global $DB;
+
+        $names = $DB->get_records_menu('course_categories', null, 'depth, sortorder', 'id, name');
+        $known = json_decode((string) get_config('local_quilombolab', 'categories'), true) ?: [];
+        $found = [];
+        foreach ($names as $id => $name) {
+            $plain = trim(preg_replace('/\s+/', ' ', \core_text::strtolower(\core_text::specialtoascii($name))));
+            $key = preg_replace(['/^trilhas? de /', '/^assembleias$/'], ['', 'assembleia'], $plain);
+            if (isset(self::CATEGORIES[$key])) {
+                $found += [$key => (int) $id];
+            }
+        }
+
+        $created = [];
+        foreach (self::CATEGORIES as $key => [$name, $description]) {
+            if (isset($known[$key], $names[$known[$key]])) {
+                $found[$key] = (int) $known[$key];
+            } else if (!isset($found[$key])) {
+                $found[$key] = (int) \core_course_category::create([
+                    'name' => $name, 'description' => $description, 'descriptionformat' => FORMAT_HTML,
+                ])->id;
+                $created[] = $name;
+            }
+        }
+        set_config('categories', json_encode($found), 'local_quilombolab');
+        return $created;
+    }
+
     /** Ligar os serviços web e o protocolo REST. */
     public static function enable_webservices(): void {
         set_config('enablewebservices', 1);
@@ -89,6 +132,7 @@ class setup {
     public static function install(): void {
         self::enable_webservices();
         self::add_functions(self::get_own_service());
+        self::ensure_categories();
     }
 
     /**
@@ -115,6 +159,7 @@ class setup {
             'wwwroot' => $CFG->wwwroot,
             'service' => $service->name,
             'added' => self::add_functions($service),
+            'categories' => self::ensure_categories(),
             'token' => $newtoken,
         ];
     }
