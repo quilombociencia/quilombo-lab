@@ -5,6 +5,13 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-12-24
+
+### Adicionado
+- Bloco "Minhas tarefas" no Painel do Moodle, só para consulta: as tarefas abertas da pessoa em todos os projetos em andamento e as atividades que ela ainda não concluiu, por prazo, com as atrasadas em destaque. Cada uma leva à atividade ou ao quadro
+- O instalador salva também o bloco, na pasta `blocks/` do Moodle. Se o servidor web não puder gravar nela, o resto funciona sem o bloco e a página do Moodle explica o que falta
+- Complemento do Moodle 1.5.0
+
 ## [1.12.0] - 2026-12-24
 
 ### Adicionado

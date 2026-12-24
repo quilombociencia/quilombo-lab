@@ -17,13 +17,15 @@ O que ele faz no Moodle:
   inicialmente pelo projeto;
 - avisa o WordPress na hora quando uma trilha é criada ou alterada ou quando inscrições, papéis ou grupos mudam. O aviso leva só os números das trilhas, assinados;
 - mostra em cada trilha a página "Projeto", só para consulta, com os dados pedidos ao WordPress na hora. O pedido leva o
-  número da trilha e o da pessoa, assinados, e a resposta não fica guardada.
+  número da trilha e o da pessoa, assinados, e a resposta não fica guardada;
+- com o bloco `blocks/quilombolab`, mostra "Minhas tarefas" no Painel. O servidor web precisa poder gravar também na
+  pasta `blocks/` do Moodle. Quem já personalizou o próprio Painel acrescenta o bloco por lá.
 
 ## Instalação manual
 
 Funciona com `$CFG->dbtype` `mysqli` ou `mariadb`.
 
-1. Copie `local/quilombolab` para a pasta `local/` do Moodle e, com o usuário do servidor web, rode
+1. Copie `local/quilombolab` para a pasta `local/` do Moodle, `blocks/quilombolab` para a pasta `blocks/` e, com o usuário do servidor web, rode
    `php local/quilombolab/cli/install.php`. O painel do Moodle também serve, mas recusa MariaDB configurado como `mysqli`.
 2. Crie um token para o serviço "Quilombo Lab" e informe-o no WordPress, em Quilombo Lab > Configurações.
 3. Para os avisos imediatos, copie o endereço e a chave que aparecem na página do Moodle no WordPress para

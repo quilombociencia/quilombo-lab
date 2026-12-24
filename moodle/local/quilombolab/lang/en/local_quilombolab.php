@@ -1,6 +1,7 @@
 <?php
 defined('MOODLE_INTERNAL') || die();
 
+$string['activity'] = 'course activity';
 $string['balance'] = 'Balance';
 $string['due'] = 'due {$a}';
 $string['expenses'] = 'Spent';
@@ -21,7 +22,7 @@ $string['openproject'] = 'Open the project page';
 $string['people'] = 'participants: {$a}';
 $string['planned'] = 'Planned entries, not settled yet: {$a}';
 $string['pluginname'] = 'Quilombo Lab';
-$string['privacy:metadata:wordpress'] = 'When someone opens the project page of a course, WordPress is asked for what that person can see. Moodle does not store the answer.';
+$string['privacy:metadata:wordpress'] = 'When someone opens the project page of a course or the My tasks block, WordPress is asked for what that person can see. Moodle does not store the answer.';
 $string['privacy:metadata:wordpress:userid'] = 'The Moodle user ID.';
 $string['progress'] = 'Completed tasks';
 $string['project'] = 'Project';
@@ -29,5 +30,8 @@ $string['project_error'] = 'The project could not be loaded now. Try again in a 
 $string['project_none'] = 'This course has no project in the Lab yet.';
 $string['project_restricted'] = 'The project of this course is not public, and you do not take part in it.';
 $string['tasksdone'] = '{$a->done} of {$a->total} tasks completed';
+$string['tasks_error'] = 'Your tasks could not be loaded now. Try again in a few minutes.';
+$string['tasks_none'] = 'No open tasks for you.';
+$string['tasks_notlinked'] = 'Your Moodle account is not linked to a site account yet.';
 $string['youarein'] = 'you take part';
 $string['yours'] = 'For you';

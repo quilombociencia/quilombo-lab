@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 class QL_Moodle_Installer {
     
     const COMPONENT = 'local_quilombolab';
+    const BLOCK = 'block_quilombolab';
     const PATH_OPTION = 'ql_moodle_path';
     const STATE_OPTION = 'ql_moodle_installer';
     const HOOK = 'ql_moodle_install';
@@ -35,16 +36,16 @@ class QL_Moodle_Installer {
         add_action('admin_notices', [$this, 'render_notice']);
     }
     
-    private static function get_source() {
-        return QL_PLUGIN_PATH . 'moodle/local/quilombolab';
+    private static function get_source($component = self::COMPONENT) {
+        return QL_PLUGIN_PATH . ($component === self::BLOCK ? 'moodle/blocks/quilombolab' : 'moodle/local/quilombolab');
     }
     
     /**
      * Versão do complemento em uma pasta, ou 0 se não for ele
      */
-    private static function get_version($dir) {
+    private static function get_version($dir, $component = self::COMPONENT) {
         $code = is_readable($dir . '/version.php') ? (string) file_get_contents($dir . '/version.php') : '';
-        return strpos($code, "'" . self::COMPONENT . "'") !== false && preg_match('/\$plugin->version\s*=\s*(\d+)/', $code, $match)
+        return strpos($code, "'" . $component . "'") !== false && preg_match('/\$plugin->version\s*=\s*(\d+)/', $code, $match)
             ? (int) $match[1] : 0;
     }
     
@@ -144,6 +145,17 @@ class QL_Moodle_Installer {
             $this->steps[] = [true, __('O complemento já está na pasta local/ do Moodle', 'quilombo-lab')];
         }
         
+        // O bloco é um extra: sem permissão na pasta dele, o resto continua funcionando
+        $block = $moodle . '/blocks/quilombolab';
+        try {
+            if (self::get_version($block, self::BLOCK) < self::get_version(self::get_source(self::BLOCK), self::BLOCK)) {
+                $this->copy_files($block, self::BLOCK);
+            }
+            $this->steps[] = [true, __('Bloco "Minhas tarefas" salvo na pasta blocks/ do Moodle', 'quilombo-lab')];
+        } catch (Exception $e) {
+            $this->steps[] = [false, __('O bloco "Minhas tarefas" do Painel não foi instalado; o resto funciona sem ele.', 'quilombo-lab') . ' ' . $e->getMessage()];
+        }
+        
         // Serve também quando o painel do Moodle recusa atualizações por usar MariaDB com $CFG->dbtype mysqli
         $script = $target . '/cli/install.php';
         $finish = sprintf(
@@ -202,16 +214,16 @@ class QL_Moodle_Installer {
     /**
      * Copiar para uma pasta temporária e só então trocar, para nunca deixar arquivos pela metade
      */
-    private function copy_files($target) {
+    private function copy_files($target, $component = self::COMPONENT) {
         $local = dirname($target);
-        if (file_exists($target) && !self::get_version($target)) {
+        if (file_exists($target) && !self::get_version($target, $component)) {
             throw new Exception(sprintf(__('Já existe outra coisa em %s. Não alterei nada.', 'quilombo-lab'), $target));
         }
         if (!is_writable($local) || (is_dir($target) && !is_writable($target))) {
             $user = function_exists('posix_geteuid') ? (posix_getpwuid(posix_geteuid())['name'] ?? '') : '';
             throw new Exception(sprintf(
                 __('O servidor web%1$s não pode gravar em %2$s. Dê essa permissão e tente de novo, ou copie para lá a pasta %3$s.', 'quilombo-lab'),
-                $user ? " ({$user})" : '', $local, self::get_source()
+                $user ? " ({$user})" : '', $local, self::get_source($component)
             ));
         }
         
@@ -220,7 +232,7 @@ class QL_Moodle_Installer {
         $old = $local . '/.quilombolab-antigo-' . $suffix;
         $failure = new Exception(sprintf(__('Não foi possível copiar o complemento para %s.', 'quilombo-lab'), $local));
         
-        if (!$this->copy_tree(self::get_source(), $new)) {
+        if (!$this->copy_tree(self::get_source($component), $new)) {
             $this->delete_tree($new);
             throw $failure;
         }
