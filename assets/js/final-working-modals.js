@@ -336,6 +336,11 @@
             console.log('💾 Salvando tarefa:', taskId);
             
             var formData = this.getFormData('#ql-final-edit-form');
+            var expenseError = this.expenseError($('#ql-final-edit-form'));
+            if (expenseError) {
+                this.showAlert(expenseError, 'error');
+                return;
+            }
             formData.task_id = taskId;
             
             this.showLoadingModal('Salvando alterações...');
@@ -378,6 +383,11 @@
             console.log('➕ Criando nova tarefa');
             
             var formData = this.getFormData('#ql-final-create-form');
+            var expenseError = this.expenseError($('#ql-final-create-form'));
+            if (expenseError) {
+                this.showAlert(expenseError, 'error');
+                return;
+            }
             
             if (!formData.title || !formData.title.trim()) {
                 this.showAlert('Por favor, digite um título para a tarefa', 'error');
@@ -481,58 +491,112 @@
         
         // Custo da tarefa e como ele será pago: cada parcela vira uma despesa prevista na Gestão Coletiva
         expenseFields: function(task) {
-            var interval = task.expense_interval || 'mensal';
-            var option = function(value, label) {
-                return '<option value="' + value + '"' + (interval === value ? ' selected' : '') + '>' + label + '</option>';
+            var option = function(value, label, current) {
+                return '<option value="' + value + '"' + (current === value ? ' selected' : '') + '>' + label + '</option>';
             };
+            var interval = task.expense_interval || 'mensal';
+            var installments = parseInt(task.expense_installments, 10) || 1;
+            var mode = parseInt(task.expense_recurring, 10) ? 'recurring' : (installments > 1 ? 'installments' : 'single');
             return `
                 <div class="ql-final-row">
                     <div class="ql-final-col">
-                        <label>Custo total em R$ (opcional)</label>
+                        <label class="ql-expense-cost-label">Custo em R$ (opcional)</label>
                         <input type="number" name="estimated_cost" value="${parseFloat(task.estimated_cost) || ''}" step="0.01" min="0">
                     </div>
                     <div class="ql-final-col">
-                        <label>Data da despesa</label>
+                        <label class="ql-expense-date-label">Data da despesa</label>
                         <input type="date" name="expense_date" value="${task.expense_date || ''}">
                     </div>
                 </div>
                 <div class="ql-final-row">
                     <div class="ql-final-col">
-                        <label>Número de parcelas</label>
-                        <input type="number" name="expense_installments" value="${parseInt(task.expense_installments, 10) || 1}" step="1" min="1" max="60">
+                        <label>Forma de pagamento</label>
+                        <select name="expense_mode">
+                            ${option('single', 'Pagamento único', mode)}${option('installments', 'Parcelado', mode)}${option('recurring', 'Recorrente, sem data para terminar', mode)}
+                        </select>
                     </div>
-                    <div class="ql-final-col">
-                        <label>Intervalo entre as parcelas</label>
+                    <div class="ql-final-col" data-expense-mode="installments recurring">
+                        <label>Intervalo entre os pagamentos</label>
                         <select name="expense_interval">
-                            ${option('mensal', 'Mensal')}${option('trimestral', 'Trimestral')}${option('anual', 'Anual')}
+                            ${option('mensal', 'Mensal', interval)}${option('trimestral', 'Trimestral', interval)}${option('anual', 'Anual', interval)}
                         </select>
                     </div>
                 </div>
+                <div data-expense-mode="installments">
+                    <div class="ql-final-row">
+                        <div class="ql-final-col">
+                            <label>Número de parcelas</label>
+                            <input type="number" name="expense_installments" value="${Math.max(2, installments)}" step="1" min="2" max="60">
+                        </div>
+                    </div>
+                </div>
+                <div data-expense-mode="recurring"><div class="ql-final-row">
+                    <div class="ql-final-col">
+                        <label>Estimativa mínima em R$, se varia</label>
+                        <input type="number" name="expense_min" value="${parseFloat(task.expense_min) || ''}" step="0.01" min="0">
+                    </div>
+                    <div class="ql-final-col">
+                        <label>Estimativa máxima em R$, se varia</label>
+                        <input type="number" name="expense_max" value="${parseFloat(task.expense_max) || ''}" step="0.01" min="0">
+                    </div>
+                </div></div>
                 <p class="ql-expense-summary" aria-live="polite" style="margin: 0 0 15px; color: #50575e;"></p>
             `;
         },
         
+        // Mensagem se a estimativa não faz sentido; vazio se está certa
+        expenseError: function($form) {
+            var number = function(name) {
+                return parseFloat($form.find('[name=' + name + ']').val()) || 0;
+            };
+            var cost = number('estimated_cost');
+            if ($form.find('[name=expense_mode]').val() !== 'recurring' || !cost) {
+                return '';
+            }
+            return (number('expense_min') && number('expense_min') > cost) || (number('expense_max') && number('expense_max') < cost)
+                ? 'O valor esperado precisa ficar entre a estimativa mínima e a máxima'
+                : '';
+        },
+        
         updateExpenseSummary: function() {
             var $form = $('#ql-final-edit-form, #ql-final-create-form');
-            var cents = Math.round((parseFloat($form.find('[name=estimated_cost]').val()) || 0) * 100);
-            var count = Math.max(1, Math.min(60, parseInt($form.find('[name=expense_installments]').val(), 10) || 1));
-            var date = $form.find('[name=expense_date]').val();
+            var mode = $form.find('[name=expense_mode]').val();
+            var cents = function(name) {
+                return Math.round((parseFloat($form.find('[name=' + name + ']').val()) || 0) * 100);
+            };
             var money = function(value) {
                 return 'R$ ' + (value / 100).toFixed(2).replace('.', ',');
             };
             
-            $form.find('[name=expense_interval]').prop('disabled', count === 1);
+            $form.find('[data-expense-mode]').each(function() {
+                $(this).toggle($(this).data('expense-mode').split(' ').indexOf(mode) !== -1);
+            });
+            $form.find('.ql-expense-cost-label').text({
+                single: 'Custo em R$ (opcional)',
+                installments: 'Custo total em R$',
+                recurring: 'Valor esperado de cada pagamento, em R$'
+            }[mode]);
+            $form.find('.ql-expense-date-label').text(mode === 'single' ? 'Data da despesa' : 'Data do primeiro pagamento');
             
+            var cost = cents('estimated_cost');
             var text = '';
-            if (cents > 0) {
-                var extra = cents % count;
-                text = count === 1
-                    ? 'Uma despesa de ' + money(cents)
-                    : count + ' parcelas de ' + money(Math.floor(cents / count)) + (extra ? ' (R$ 0,01 a mais em ' + extra + ')' : '');
-                text += date
-                    ? (count === 1 ? ' em ' : ', a primeira em ') + date.split('-').reverse().join('/')
-                    : (count === 1 ? ' na data limite da tarefa' : ', a primeira na data limite da tarefa') + ' ou, sem ela, hoje';
-                text += '. Parcelas já efetivadas não mudam.';
+            if (cost > 0) {
+                var date = $form.find('[name=expense_date]').val();
+                var when = date ? 'em ' + date.split('-').reverse().join('/') : 'na data limite da tarefa ou, sem ela, hoje';
+                if (mode === 'installments') {
+                    var count = Math.max(2, Math.min(60, parseInt($form.find('[name=expense_installments]').val(), 10) || 2));
+                    var extra = cost % count;
+                    text = count + ' parcelas de ' + money(Math.floor(cost / count)) + (extra ? ' (R$ 0,01 a mais em ' + extra + ')' : '')
+                        + ', a primeira ' + when + '. Parcelas já efetivadas não mudam.';
+                } else if (mode === 'recurring') {
+                    var min = cents('expense_min') || cost;
+                    var max = cents('expense_max') || cost;
+                    text = 'Cada pagamento: ' + money(cost) + (min !== max ? ', entre ' + money(min) + ' e ' + money(max) : '')
+                        + ', o primeiro ' + when + '. Continua mesmo com a tarefa concluída, até mudar aqui ou cancelar na Gestão Coletiva.';
+                } else {
+                    text = 'Uma despesa de ' + money(cost) + ' ' + when + '.';
+                }
+                text = this.expenseError($form) || text;
                 if (typeof ql_admin !== 'undefined' && ql_admin.gc_expenses_off) {
                     text = '⚠️ Este custo não será lançado na Gestão Coletiva: "Auto-criar Lançamentos" está desligado nas Configurações de Integrações.';
                 }
@@ -551,6 +615,15 @@
                     data[name] = value;
                 }
             });
+            
+            data.expense_recurring = data.expense_mode === 'recurring' ? 1 : 0;
+            if (data.expense_mode !== 'installments') {
+                data.expense_installments = 1;
+            }
+            if (data.expense_mode !== 'recurring') {
+                data.expense_min = data.expense_max = '';
+            }
+            delete data.expense_mode;
             return data;
         },
         

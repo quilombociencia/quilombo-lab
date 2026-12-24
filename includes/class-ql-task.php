@@ -143,6 +143,15 @@ class QL_Task {
             'expense_interval' => function($value) {
                 return isset(self::EXPENSE_INTERVALS[$value]) ? $value : 'mensal';
             },
+            'expense_recurring' => function($value) {
+                return $value ? 1 : 0;
+            },
+            'expense_min' => function($value) {
+                return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
+            },
+            'expense_max' => function($value) {
+                return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
+            },
             'color' => 'sanitize_hex_color',
             'color_id' => 'sanitize_key',
             'tags' => 'sanitize_text_field',

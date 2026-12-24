@@ -147,6 +147,9 @@ class QL_Ajax {
                 'expense_date' => $_POST['expense_date'] ?? null,
                 'expense_installments' => $_POST['expense_installments'] ?? 1,
                 'expense_interval' => $_POST['expense_interval'] ?? 'mensal',
+                'expense_recurring' => $_POST['expense_recurring'] ?? 0,
+                'expense_min' => $_POST['expense_min'] ?? null,
+                'expense_max' => $_POST['expense_max'] ?? null,
                 'color_id' => sanitize_text_field($_POST['color_id'] ?? 'blue'),
                 'tags' => sanitize_text_field($_POST['tags'] ?? ''),
                 'reference' => sanitize_text_field($_POST['reference'] ?? '')
@@ -231,7 +234,7 @@ class QL_Ajax {
             }
             
             // Validados em QL_Task
-            foreach (['expense_date', 'expense_installments', 'expense_interval'] as $field) {
+            foreach (['expense_date', 'expense_installments', 'expense_interval', 'expense_recurring', 'expense_min', 'expense_max'] as $field) {
                 if (isset($_POST[$field])) {
                     $task_data[$field] = $_POST[$field];
                 }
