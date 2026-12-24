@@ -178,7 +178,9 @@
                 work.push('Subtarefas: ' + parseInt(task.subtasks_done, 10) + ' de ' + parseInt(task.subtask_count, 10));
             }
             if (task.moodle_total !== null && task.moodle_total !== undefined) {
-                work.push('🎓 ' + parseInt(task.moodle_done, 10) + ' de ' + parseInt(task.moodle_total, 10) + ' concluíram');
+                work.push('🎓 ' + (parseInt(task.moodle_total, 10)
+                    ? parseInt(task.moodle_done, 10) + ' de ' + parseInt(task.moodle_total, 10) + ' concluíram'
+                    : 'Nenhum estudante para concluir'));
             }
             if (work.length) {
                 html += '  <p class="ql-task-work">' + work.join(' · ') + '</p>';

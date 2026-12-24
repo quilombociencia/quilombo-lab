@@ -295,7 +295,7 @@ class QL_Moodle_Tasks {
         ?>
         <section>
             <h3><?php _e('Atividade da trilha', 'quilombo-lab'); ?> <small><?php echo esc_html(implode(' · ', array_filter([$link->type_name, $link->section]))); ?></small></h3>
-            <p><?php echo esc_html($link->total ? self::progress_text($link->done, $link->total) : __('Ainda não há participantes acompanhados nesta atividade', 'quilombo-lab')); ?></p>
+            <p><?php echo esc_html($link->total ? self::progress_text($link->done, $link->total) : __('Nenhum estudante inscrito com acesso a esta atividade. O Moodle não conta as respostas de quem guia a trilha, que são só uma prévia.', 'quilombo-lab')); ?></p>
             <?php if ($link->total): ?>
             <div class="ql-work-bar"><i style="width:<?php echo (int) round($link->done / $link->total * 100); ?>%"></i></div>
             <?php endif; ?>
