@@ -144,6 +144,9 @@ class QL_Ajax {
                 'time_estimated' => !empty($_POST['time_estimated']) ? floatval($_POST['time_estimated']) : 0,
                 'score' => intval($_POST['score'] ?? 0),
                 'estimated_cost' => max(0, floatval($_POST['estimated_cost'] ?? 0)),
+                'expense_date' => $_POST['expense_date'] ?? null,
+                'expense_installments' => $_POST['expense_installments'] ?? 1,
+                'expense_interval' => $_POST['expense_interval'] ?? 'mensal',
                 'color_id' => sanitize_text_field($_POST['color_id'] ?? 'blue'),
                 'tags' => sanitize_text_field($_POST['tags'] ?? ''),
                 'reference' => sanitize_text_field($_POST['reference'] ?? '')
@@ -225,6 +228,13 @@ class QL_Ajax {
             
             if (isset($_POST['estimated_cost'])) {
                 $task_data['estimated_cost'] = max(0, floatval($_POST['estimated_cost']));
+            }
+            
+            // Validados em QL_Task
+            foreach (['expense_date', 'expense_installments', 'expense_interval'] as $field) {
+                if (isset($_POST[$field])) {
+                    $task_data[$field] = $_POST[$field];
+                }
             }
             
             // Datas

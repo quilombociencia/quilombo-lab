@@ -5,6 +5,19 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-23
+
+### Adicionado
+- Data da despesa e parcelamento na tarefa: o custo total é dividido em até 60 parcelas mensais, trimestrais ou anuais, e cada uma vira uma despesa prevista na sua data
+- Ao mudar o custo ou as parcelas, as já efetivadas ficam como estão e o restante é redividido. O custo real da tarefa é a soma das efetivadas
+- O formulário da tarefa avisa quando "Auto-criar Lançamentos" está desligado
+
+### Alterado
+- O custo de uma tarefa vira despesa prevista na Gestão Coletiva assim que ela é criada, na data da despesa ou, sem ela, na data limite da tarefa. Antes, só quando era concluída
+- A despesa prevista acompanha título, custo e vencimento da tarefa, não expira enquanto a tarefa existir e é cancelada se o custo for retirado ou a tarefa excluída. Requer a Gestão Coletiva 2.3.0
+- "Auto-criar Lançamentos" vem ligado em instalações novas. Quem já salvou a tela de Integrações mantém a escolha
+- Mover um cartão para a coluna "Concluída" ou "Concluído" conclui a tarefa; tirá-lo de lá a reabre
+
 ## [1.6.1] - 2026-12-23
 
 ### Corrigido
