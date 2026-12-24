@@ -3,6 +3,11 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['activity'] = 'course activity';
 $string['balance'] = 'Balance';
+$string['coursetype'] = 'Course type';
+$string['coursetype_help'] = 'Sets the course category and the board of its project in the Lab.
+
+When you save, the course goes to the category of the chosen type. If the category in the field below is already of that type, such as a subcategory, it is kept.';
+$string['coursetype_required'] = 'Choose the course type.';
 $string['due'] = 'due {$a}';
 $string['expenses'] = 'Spent';
 $string['finance'] = 'Finances';
@@ -33,5 +38,13 @@ $string['tasksdone'] = '{$a->done} of {$a->total} tasks completed';
 $string['tasks_error'] = 'Your tasks could not be loaded now. Try again in a few minutes.';
 $string['tasks_none'] = 'No open tasks for you.';
 $string['tasks_notlinked'] = 'Your Moodle account is not linked to a site account yet.';
+$string['type_aprendizagem'] = 'Learning';
+$string['type_aprendizagem_desc'] = 'to acquire knowledge and develop skills.';
+$string['type_assembleia'] = 'Assembly';
+$string['type_assembleia_desc'] = 'for an assembly of the collective, held between the course start and end dates.';
+$string['type_criacao'] = 'Creation';
+$string['type_criacao_desc'] = 'to create, build and organise projects.';
+$string['type_pesquisa'] = 'Research';
+$string['type_pesquisa_desc'] = 'to investigate problems and look for solutions.';
 $string['youarein'] = 'you take part';
 $string['yours'] = 'For you';

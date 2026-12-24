@@ -19,7 +19,9 @@ O que ele faz no Moodle:
 - mostra em cada trilha a página "Projeto", só para consulta, com os dados pedidos ao WordPress na hora. O pedido leva o
   número da trilha e o da pessoa, assinados, e a resposta não fica guardada;
 - com o bloco `blocks/quilombolab`, mostra "Minhas tarefas" no Painel. O servidor web precisa poder gravar também na
-  pasta `blocks/` do Moodle. Quem já personalizou o próprio Painel acrescenta o bloco por lá.
+  pasta `blocks/` do Moodle. Quem já personalizou o próprio Painel acrescenta o bloco por lá;
+- a partir do Moodle 4.4, põe o campo "Tipo da trilha" no formulário da trilha. O tipo é a categoria: nada mais é
+  guardado.
 
 ## Instalação manual
 

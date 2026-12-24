@@ -29,6 +29,9 @@ class QL_Moodle_Integration {
     /** A categoria da trilha em processamento não pôde ser lida no Moodle */
     private $category_unknown = false;
     
+    /** A categoria da trilha diz o tipo dela, em vez de ele ser o padrão */
+    private $category_states_type = false;
+    
     /** Quadro inicial de cada tipo de trilha */
     const BOARD_TEMPLATES = [
         'aprendizagem' => [
@@ -918,6 +921,7 @@ class QL_Moodle_Integration {
         
         // Determinar tipo de trilha baseado no nome/categoria
         $this->category_unknown = false;
+        $this->category_states_type = false;
         $trilha_type = $this->detect_trilha_type($course);
         
         // Verificar se é o projeto coletivo (apenas um por vez)
@@ -937,6 +941,8 @@ class QL_Moodle_Integration {
         
         // O Moodle não informou a categoria: a trilha continua com o tipo que tinha
         if ($this->category_unknown && !empty($existing_mapping->trilha_type)) {
+            $trilha_type = $existing_mapping->trilha_type;
+        } elseif ($existing_mapping && $existing_mapping->trilha_type !== $trilha_type && $this->keeps_guessed_type($course, $existing_mapping)) {
             $trilha_type = $existing_mapping->trilha_type;
         }
         
@@ -1068,10 +1074,30 @@ class QL_Moodle_Integration {
         $category_type = $this->detect_type_by_category($course);
         error_log("QL Moodle Debug: Tipo por categoria: {$category_type}");
         
-        if ($category_type !== 'aprendizagem') {
+        if ($category_type !== 'aprendizagem' || $this->category_states_type) {
             return $category_type;
         }
         
+        return $this->guess_type_by_name($course);
+    }
+    
+    /**
+     * O tipo já foi deduzido pelo nome da trilha, quando isso valia mais que a categoria Aprendizagem? Então ele fica,
+     * para o quadro não mudar sozinho, até a trilha mudar de categoria
+     */
+    private function keeps_guessed_type($course, $mapping) {
+        global $wpdb;
+        $category_id = (int) ($course['categoryid'] ?? 0);
+        $settings = json_decode((string) $wpdb->get_var($wpdb->prepare(
+            "SELECT settings FROM {$wpdb->prefix}ql_projects WHERE id = %d", $mapping->ql_project_id
+        )), true) ?: [];
+        return (int) ($settings['moodle_category_id'] ?? $category_id) === $category_id
+            && $this->guess_type_by_name($course) === $mapping->trilha_type
+            && ($category_id === 1 || $this->detect_type_by_category($course) === 'aprendizagem');
+    }
+    
+    /** Só quando a categoria não diz o tipo */
+    private function guess_type_by_name($course) {
         // Buscar por palavras-chave no nome
         $name = strtolower($course['fullname'] . ' ' . $course['shortname']);
         
@@ -1101,8 +1127,8 @@ class QL_Moodle_Integration {
         error_log("QL Moodle Debug: ID da categoria final: " . ($category_id ?? 'NULL'));
         
         // Se não tem category ID, usar detecção por nome
-        if (!$category_id || $category_id <= 1) {
-            error_log("QL Moodle Debug: Categoria não disponível ou é categoria raiz - retornando 'aprendizagem'");
+        if (!$category_id) {
+            error_log("QL Moodle Debug: Categoria não disponível - retornando 'aprendizagem'");
             return 'aprendizagem';
         }
         
@@ -1127,6 +1153,7 @@ class QL_Moodle_Integration {
             // A categoria Assembleia vale em qualquer nível, mesmo dentro de outra
             foreach ($category_path as $cat) {
                 if (strpos(strtolower(remove_accents($cat['name'])), 'assembleia') !== false) {
+                    $this->category_states_type = true;
                     return QL_Assemblies::TYPE;
                 }
             }
@@ -1137,6 +1164,7 @@ class QL_Moodle_Integration {
             error_log("QL Moodle Debug: Tipo detectado na análise do caminho: " . ($detected_type ?? 'NULL'));
             
             if ($detected_type !== null) {
+                $this->category_states_type = true;
                 error_log("QL Moodle Debug: Tipo específico encontrado no caminho: {$detected_type}");
                 return $detected_type;
             }
@@ -1180,7 +1208,7 @@ class QL_Moodle_Integration {
      */
     private function analyze_category_path_for_type($category_path) {
         foreach ($category_path as $cat) {
-            $cat_name = strtolower($cat['name']);
+            $cat_name = mb_strtolower($cat['name']);
             error_log("QL Moodle Debug: Analisando nome da categoria: {$cat_name}");
             
             // Verificar padrões mais específicos primeiro
@@ -1812,6 +1840,7 @@ class QL_Moodle_Integration {
             'settings' => json_encode([
                 'trilha_type' => $trilha_type,
                 'moodle_course_id' => $course['id'],
+                'moodle_category_id' => (int) ($course['categoryid'] ?? 0),
                 'auto_sync' => true,
                 'is_collective_project' => $is_site_course,
                 'is_virtual_course' => $is_virtual,
@@ -1869,6 +1898,7 @@ class QL_Moodle_Integration {
             'settings' => json_encode(array_merge($current_settings, [
                 'trilha_type' => $trilha_type,
                 'moodle_course_id' => $course['id'],
+                'moodle_category_id' => (int) ($course['categoryid'] ?? 0),
                 'auto_sync' => true
             ])),
             'updated_at' => current_time('mysql'),
