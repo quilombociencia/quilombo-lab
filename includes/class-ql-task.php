@@ -370,6 +370,28 @@ class QL_Task {
     }
     
     /**
+     * A última coluna dos quadros se chama "Concluído" ou "Concluída", conforme o modelo
+     */
+    private function is_done_column($name) {
+        return (bool) preg_match('/^\s*conclu[ií]d[oa]s?\s*$/iu', (string) $name);
+    }
+    
+    /**
+     * Chegar à coluna de conclusão conclui a tarefa; sair dela reabre
+     */
+    private function match_status_to_column($task_id, $old_data, $column_name) {
+        $finished = in_array($old_data['status'], ['completed', 'closed'], true);
+        
+        if ($this->is_done_column($column_name)) {
+            if (!$finished) {
+                $this->update($task_id, ['status' => 'completed']);
+            }
+        } elseif ($old_data['status'] === 'completed' && $this->is_done_column($old_data['column_name'])) {
+            $this->update($task_id, ['status' => 'in_progress']);
+        }
+    }
+    
+    /**
      * Mover tarefa para outra coluna
      */
     public function move_to_column($task_id, $column_id, $position = null) {
@@ -414,6 +436,8 @@ class QL_Task {
             ]);
             
             do_action('ql_task_moved', $task_id, $column_id, $old_data['column_id']);
+            
+            $this->match_status_to_column($task_id, $old_data, $column->name);
         }
         
         return $result !== false;

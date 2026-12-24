@@ -33,9 +33,11 @@ class QL_GC_Integration {
             return;
         }
         
-        // Tarefa concluída com custo vira despesa prevista; efetivada, volta como custo real
-        add_action('ql_task_created', [$this, 'maybe_create_task_expense'], 10, 1);
-        add_action('ql_task_updated', [$this, 'maybe_create_task_expense'], 10, 1);
+        // Tarefa com custo vira despesa prevista; efetivada, volta como custo real
+        add_action('ql_task_created', [$this, 'sync_task_expense'], 10, 1);
+        add_action('ql_task_updated', [$this, 'sync_task_expense'], 10, 3);
+        add_action('ql_task_deleted', [$this, 'on_task_deleted'], 10, 2);
+        add_filter('gc_lancamento_expira', [$this, 'keep_task_expense'], 10, 2);
         add_action('gc_lancamento_efetivado', [$this, 'on_gc_expense_confirmed'], 10, 2);
         
         // O projeto manda no fundo, nunca o contrário
@@ -457,11 +459,14 @@ class QL_GC_Integration {
     }
     
     /**
-     * Com a opção ligada, tarefa concluída com custo vira despesa prevista no fundo.
-     * Valem as regras da Gestão Coletiva: lança quem tem papel, e outra pessoa efetiva.
-     * Se quem concluiu não puder lançar, a despesa nasce quando alguém que pode salvar a tarefa.
+     * Com a opção ligada, o custo da tarefa é um compromisso do projeto: vira despesa prevista no
+     * fundo assim que a tarefa é criada, na data de vencimento dela, e acompanha as mudanças.
+     * Valem as regras da Gestão Coletiva: lança quem tem papel, e outra pessoa efetiva, com comprovante.
+     * Se quem criou não puder lançar, a despesa nasce quando alguém que pode salvar a tarefa.
+     *
+     * @param array|null $changes O que acabou de ser salvo, e $old os valores anteriores; null se a tarefa é nova
      */
-    public function maybe_create_task_expense($task_id) {
+    public function sync_task_expense($task_id, $changes = null, $old = []) {
         global $wpdb;
         
         if (!class_exists('GC_Lancamento') || !QL_Config::should_auto_create_gc_expenses()) {
@@ -469,33 +474,60 @@ class QL_GC_Integration {
         }
         
         $task = $wpdb->get_row($wpdb->prepare(
-            "SELECT t.id, t.title, t.status, t.estimated_cost, t.gc_lancamento_id, f.id AS fund_id
+            "SELECT t.id, t.title, t.due_date, t.estimated_cost, t.gc_lancamento_id, f.id AS fund_id
              FROM {$wpdb->prefix}ql_tasks t
              JOIN {$wpdb->prefix}gc_projetos f ON f.ql_project_id = t.project_id
              WHERE t.id = %d",
             $task_id
         ));
-        if (!$task || $task->estimated_cost <= 0 || !in_array($task->status, ['completed', 'closed'], true)) {
+        if (!$task) {
             return;
         }
         
-        // Uma despesa por tarefa, a menos que a anterior não tenha valido
-        if ($task->gc_lancamento_id) {
-            $previous = $wpdb->get_var($wpdb->prepare(
-                "SELECT estado FROM {$wpdb->prefix}gc_lancamentos WHERE id = %d",
-                $task->gc_lancamento_id
-            ));
-            if ($previous && !in_array($previous, ['cancelado', 'expirado'], true)) {
+        $changed = function($field) use ($changes, $old) {
+            return is_array($changes) && array_key_exists($field, $changes) && $changes[$field] != ($old[$field] ?? null);
+        };
+        $expense = $task->gc_lancamento_id ? GC_Lancamento::obter($task->gc_lancamento_id) : null;
+        
+        if ($expense && $expense->estado === 'previsto') {
+            if ($task->estimated_cost <= 0) {
+                $this->cancel_task_expense($task->id, $expense->id, 'a tarefa ficou sem custo');
                 return;
             }
+            
+            // Só o que mudou na tarefa: um valor corrigido na Gestão Coletiva não é desfeito
+            $data = [];
+            if ($changed('estimated_cost')) {
+                $data['valor'] = $task->estimated_cost;
+            }
+            if ($changed('title')) {
+                $data['descricao_curta'] = $this->expense_description($task);
+            }
+            if ($changed('due_date')) {
+                $data['data_prevista'] = $task->due_date;
+            }
+            if ($data) {
+                $result = GC_Lancamento::atualizar($expense->id, $data);
+                QL_Task::get_instance()->add_activity($task->id, 'gc_expense', is_wp_error($result)
+                    ? 'Despesa prevista não atualizada: ' . $result->get_error_message()
+                    : 'Despesa prevista atualizada na Gestão Coletiva', ['gc_lancamento_id' => $expense->id]);
+            }
+            return;
+        }
+        
+        // Uma despesa por tarefa. A cancelada na Gestão Coletiva só volta se o custo mudar
+        if ($task->estimated_cost <= 0
+            || ($expense && $expense->estado !== 'expirado' && !($expense->estado === 'cancelado' && $changed('estimated_cost')))) {
+            return;
         }
         
         $expense_id = GC_Lancamento::criar([
             'projeto_id' => $task->fund_id,
             'tipo' => 'despesa',
             'valor' => $task->estimated_cost,
-            'descricao_curta' => 'Tarefa: ' . $task->title,
-            'descricao_detalhada' => sprintf('Custo da tarefa #%d, concluída no Laboratório.', $task->id)
+            'data_prevista' => $task->due_date,
+            'descricao_curta' => $this->expense_description($task),
+            'descricao_detalhada' => sprintf('Custo previsto da tarefa #%d do Laboratório.', $task->id)
         ]);
         
         $tasks = QL_Task::get_instance();
@@ -505,6 +537,44 @@ class QL_GC_Integration {
         }
         
         $wpdb->update($wpdb->prefix . 'ql_tasks', ['gc_lancamento_id' => $expense_id], ['id' => $task->id]);
-        $tasks->add_activity($task->id, 'gc_expense', 'Despesa prevista lançada na Gestão Coletiva; outra pessoa precisa efetivar', ['gc_lancamento_id' => $expense_id]);
+        $tasks->add_activity($task->id, 'gc_expense', 'Despesa prevista lançada na Gestão Coletiva; outra pessoa precisa efetivar, com comprovante', ['gc_lancamento_id' => $expense_id]);
+    }
+    
+    /** A descrição da Gestão Coletiva aceita até 255 caracteres */
+    private function expense_description($task) {
+        return mb_substr('Tarefa: ' . $task->title, 0, 255);
+    }
+    
+    private function cancel_task_expense($task_id, $expense_id, $reason) {
+        GC_Lancamento::atualizar_estado($expense_id, 'cancelado');
+        if ($task_id) {
+            QL_Task::get_instance()->add_activity($task_id, 'gc_expense', "Despesa prevista cancelada: $reason", ['gc_lancamento_id' => $expense_id]);
+        }
+    }
+    
+    /**
+     * Sem a tarefa não há o que pagar. O que já foi efetivado fica
+     */
+    public function on_task_deleted($task_id, $task) {
+        if (empty($task['gc_lancamento_id']) || !class_exists('GC_Lancamento')) {
+            return;
+        }
+        
+        $expense = GC_Lancamento::obter($task['gc_lancamento_id']);
+        if ($expense && $expense->estado === 'previsto') {
+            $this->cancel_task_expense(0, $expense->id, '');
+        }
+    }
+    
+    /**
+     * A despesa prevista de uma tarefa não expira: continua devida enquanto a tarefa existir
+     */
+    public function keep_task_expense($expires, $expense_id) {
+        global $wpdb;
+        
+        return $expires && !$wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}ql_tasks WHERE gc_lancamento_id = %d LIMIT 1",
+            $expense_id
+        ));
     }
 }

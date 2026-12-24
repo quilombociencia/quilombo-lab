@@ -445,7 +445,7 @@ class QL_Settings {
                         <td>
                             <label>
                                 <input type="checkbox" name="auto_create_gc_expenses" value="1" <?php checked($settings['auto_create_gc_expenses'], 1); ?> />
-                                <?php _e('Lançar como despesa prevista o custo das tarefas concluídas. Só lança quem tem papel de Orientação, Documentação ou Gestão no projeto, e outra pessoa efetiva', 'quilombo-lab'); ?>
+                                <?php _e('Lançar o custo de cada tarefa como despesa prevista no fundo do projeto, na data de vencimento da tarefa. Só lança quem tem papel de Orientação, Documentação ou Gestão no projeto, e outra pessoa efetiva, com comprovante', 'quilombo-lab'); ?>
                             </label>
                         </td>
                     </tr>
@@ -796,7 +796,7 @@ class QL_Settings {
             'moodle_token' => '',
             'moodle_default_course_id' => 1,
             'moodle_database_name' => 'moodle_escola',
-            'auto_create_gc_expenses' => false
+            'auto_create_gc_expenses' => true
         ];
         
         return array_merge($defaults, get_option('ql_integration_settings', []));
