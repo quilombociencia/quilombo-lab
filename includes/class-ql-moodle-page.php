@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Página "Projeto" dentro da trilha do Moodle, só para consulta.
+ * O que o Moodle mostra do Lab, só para consulta: a página "Projeto" de cada trilha e o bloco "Minhas tarefas" do Painel.
  *
  * O complemento do Moodle pede os dados a cada visita, com a mesma assinatura dos avisos, e não os guarda.
  * Cada pessoa vê lá o que já pode ver aqui: o Moodle informa quem é, e as permissões são as deste site.
@@ -13,9 +13,13 @@ if (!defined('ABSPATH')) {
 class QL_Moodle_Page {
     
     const ROUTE = '/course-project';
+    const TASKS_ROUTE = '/my-tasks';
     
     /** Tarefas mostradas por coluna: as demais ficam no Lab */
     const MAX_TASKS = 30;
+    
+    /** Tarefas no bloco do Painel */
+    const MAX_MY_TASKS = 10;
     
     private static $instance = null;
     
@@ -31,11 +35,13 @@ class QL_Moodle_Page {
     }
     
     public function register_route() {
-        register_rest_route('quilombo-lab/v1', self::ROUTE, [
-            'methods' => 'POST',
-            'callback' => [$this, 'handle'],
-            'permission_callback' => [QL_Moodle_Notices::get_instance(), 'check_signature']
-        ]);
+        foreach ([self::ROUTE => 'handle', self::TASKS_ROUTE => 'handle_tasks'] as $route => $method) {
+            register_rest_route('quilombo-lab/v1', $route, [
+                'methods' => 'POST',
+                'callback' => [$this, $method],
+                'permission_callback' => [QL_Moodle_Notices::get_instance(), 'check_signature']
+            ]);
+        }
     }
     
     public function handle($request) {
@@ -46,6 +52,74 @@ class QL_Moodle_Page {
         }
         nocache_headers();
         return $this->get_data((int) ($data['course'] ?? 0), (int) ($data['user'] ?? 0));
+    }
+    
+    public function handle_tasks($request) {
+        $data = $request->get_json_params();
+        if (($data['action'] ?? '') !== 'tasks') {
+            return new WP_Error('ql_invalid_action', __('Pedido inválido', 'quilombo-lab'), ['status' => 400]);
+        }
+        nocache_headers();
+        return $this->get_my_tasks((int) ($data['user'] ?? 0));
+    }
+    
+    /** Agir como a pessoa do Moodle. Sem conta ligada, ou com a conta inativa, é um visitante: 0 */
+    private function become($moodle_user_id) {
+        global $wpdb;
+        $user_id = $moodle_user_id > 0 ? (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT wp_user_id FROM {$wpdb->prefix}ql_user_mappings WHERE moodle_user_id = %d", $moodle_user_id
+        )) : 0;
+        if ($user_id && (!get_userdata($user_id) || QL_User_Sync::is_inactive($user_id))) {
+            $user_id = 0;
+        }
+        wp_set_current_user($user_id);
+        return $user_id;
+    }
+    
+    /**
+     * Tarefas abertas atribuídas à pessoa e atividades que ela ainda não concluiu, nos projetos em andamento que pode ver
+     */
+    public function get_my_tasks($moodle_user_id) {
+        global $wpdb;
+        $user_id = $this->become($moodle_user_id);
+        if (!$user_id) {
+            return ['linked' => false, 'tasks' => [], 'more' => 0, 'url' => ''];
+        }
+        
+        $today = current_time('Y-m-d');
+        $can_view = [];
+        $tasks = [];
+        foreach ($wpdb->get_results($wpdb->prepare(
+            "SELECT t.id, t.title, t.due_date, t.project_id, c.board_id, p.name AS project_name, p.moodle_course_id, ml.url AS activity_url
+             FROM {$wpdb->prefix}ql_tasks t
+             JOIN {$wpdb->prefix}ql_projects p ON p.id = t.project_id
+             LEFT JOIN {$wpdb->prefix}ql_columns c ON c.id = t.column_id
+             LEFT JOIN {$wpdb->prefix}ql_moodle_tasks ml ON ml.task_id = t.id
+             WHERE ((t.assigned_user_id = %d AND t.status <> 'completed') OR " . QL_Moodle_Tasks::pending_sql() . ")
+                AND t.status NOT IN ('cancelled', 'closed') AND p.status NOT IN ('archived', 'completed', 'cancelled')
+             ORDER BY t.due_date IS NULL, t.due_date, t.id", $user_id, $user_id
+        )) as $task) {
+            $can_view[$task->project_id] ??= QL_Project::current_user_can_view($task->project_id);
+            if (!$can_view[$task->project_id]) {
+                continue;
+            }
+            $due = $task->due_date ? substr($task->due_date, 0, 10) : '';
+            $tasks[] = [
+                'title' => $task->title,
+                'project' => $task->project_name,
+                'course' => (int) $task->moodle_course_id,
+                'activity' => (bool) $task->activity_url,
+                'url' => $task->activity_url ?: ($task->board_id ? admin_url('admin.php?page=quilombo-lab-kanban&board_id=' . $task->board_id) : ''),
+                'due' => $due ? mysql2date('d/m/Y', $due) : '',
+                'late' => $due && $due < $today
+            ];
+        }
+        return [
+            'linked' => true,
+            'tasks' => array_slice($tasks, 0, self::MAX_MY_TASKS),
+            'more' => max(0, count($tasks) - self::MAX_MY_TASKS),
+            'url' => admin_url('admin.php?page=quilombo-lab')
+        ];
     }
     
     /**
@@ -60,13 +134,7 @@ class QL_Moodle_Page {
             return ['status' => 'none'];
         }
         
-        $user_id = $moodle_user_id > 0 ? (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT wp_user_id FROM {$wpdb->prefix}ql_user_mappings WHERE moodle_user_id = %d", $moodle_user_id
-        )) : 0;
-        if ($user_id && (!get_userdata($user_id) || QL_User_Sync::is_inactive($user_id))) {
-            $user_id = 0;
-        }
-        wp_set_current_user($user_id);
+        $user_id = $this->become($moodle_user_id);
         
         $published = $project->visibility === 'public' && !in_array($project->status, QL_Public::UNPUBLISHED_STATUSES, true);
         if (!$published && !QL_Project::current_user_can_view($project->id)) {

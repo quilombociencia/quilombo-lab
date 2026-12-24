@@ -21,10 +21,15 @@
     font-size: 1rem;
 }
 
-.local-quilombolab-project .lql-task {
+.local-quilombolab-project .lql-task,
+.local-quilombolab-tasks .lql-task {
     padding: 0.5rem 0;
     border-top: 1px solid rgba(127, 127, 127, 0.3);
     overflow-wrap: anywhere;
+}
+
+.local-quilombolab-tasks .lql-task:first-child {
+    border-top: 0;
 }
 
 .local-quilombolab-project .lql-mine {
