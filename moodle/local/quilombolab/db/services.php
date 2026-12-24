@@ -14,4 +14,10 @@ $functions = [
         'type' => 'read',
         'capabilities' => 'moodle/role:assign',
     ],
+    'local_quilombolab_get_course_creators' => [
+        'classname' => 'local_quilombolab\external\get_course_creators',
+        'description' => 'Tells who created each course, from the standard log.',
+        'type' => 'read',
+        'capabilities' => 'moodle/role:assign',
+    ],
 ];

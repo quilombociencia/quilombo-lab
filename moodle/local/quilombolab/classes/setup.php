@@ -35,6 +35,7 @@ class setup {
         'enrol_manual_enrol_users',
         'local_quilombolab_ensure_roles',
         'local_quilombolab_get_global_roles',
+        'local_quilombolab_get_course_creators',
     ];
 
     /** Ligar os serviços web e o protocolo REST. */

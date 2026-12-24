@@ -200,4 +200,6 @@ $record_fields = function($time) use ($pending, $task) {
         <?php endif; ?>
     </p>
     <?php endif; ?>
+    
+    <?php do_action('ql_task_panel_end', $task, $can_work); ?>
 </div>

@@ -2774,6 +2774,8 @@ class QL_Moodle_Integration {
             }
         }
         
+        $this->sync_creators();
+        
         // Cada projeto com trilha tem uma categoria de posts, em que os inscritos são autores
         QL_Project_Authors::get_instance()->ensure_categories();
         
@@ -2786,6 +2788,38 @@ class QL_Moodle_Integration {
         }
         
         return $stats;
+    }
+    
+    /**
+     * Guardar quem criou cada trilha: responde inicialmente pelo projeto. Pergunta só pelas que faltam, e tenta de novo
+     * na próxima vez se a pessoa ainda não tem conta aqui. Na trilha do coletivo, quem responde é a administração.
+     */
+    private function sync_creators() {
+        global $wpdb;
+        $projects = $wpdb->get_results(
+            "SELECT moodle_course_id, id FROM {$wpdb->prefix}ql_projects
+             WHERE moodle_course_id > 1 AND is_coletivo = 0 AND creator_id IS NULL", OBJECT_K
+        );
+        if (!$projects) {
+            return;
+        }
+        $params = [];
+        foreach (array_keys($projects) as $index => $course_id) {
+            $params["courseids[{$index}]"] = (int) $course_id;
+        }
+        try {
+            $rows = $this->call_moodle_api('local_quilombolab_get_course_creators', $params);
+        } catch (Exception $e) {
+            return; // Complemento antigo no Moodle: até lá, responde a administração
+        }
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $user_id = isset($row['courseid'], $row['userid'], $projects[$row['courseid']]) ? $wpdb->get_var($wpdb->prepare(
+                "SELECT wp_user_id FROM {$wpdb->prefix}ql_user_mappings WHERE moodle_user_id = %d", $row['userid']
+            )) : 0;
+            if ($user_id) {
+                $wpdb->update($wpdb->prefix . 'ql_projects', ['creator_id' => (int) $user_id], ['id' => $projects[$row['courseid']]->id]);
+            }
+        }
     }
     
     /**

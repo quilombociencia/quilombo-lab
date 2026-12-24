@@ -31,6 +31,26 @@ class QL_Database {
      */
     private static function get_schema() {
         return [
+            'ql_responsibilities' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                responsibility_key varchar(50) NOT NULL,
+                assignee_type varchar(20) NOT NULL,
+                assignee_id bigint(20) NOT NULL,
+                context_type varchar(20) NOT NULL DEFAULT 'global',
+                context_id bigint(20) NULL,
+                assembly_id bigint(20) NULL,
+                expires_at date NULL,
+                assigned_by bigint(20) NOT NULL,
+                assigned_at datetime DEFAULT CURRENT_TIMESTAMP,
+                status varchar(20) DEFAULT 'active',
+                ended_at datetime NULL,
+                ended_by bigint(20) NULL,
+                notes text,
+                PRIMARY KEY  (id),
+                KEY assignee (assignee_type, assignee_id),
+                KEY context (context_type, context_id),
+                KEY responsibility (responsibility_key),
+                KEY status (status)",
+            
             'ql_projects' => "id bigint(20) NOT NULL AUTO_INCREMENT,
                 gc_projeto_id bigint(20) NULL,
                 name varchar(255) NOT NULL,
@@ -39,6 +59,7 @@ class QL_Database {
                 status varchar(50) DEFAULT 'active',
                 visibility varchar(50) DEFAULT 'public',
                 owner_id bigint(20) DEFAULT 1,
+                creator_id bigint(20) NULL,
                 start_date date NULL,
                 end_date date NULL,
                 estimated_hours int(11) DEFAULT 0,
@@ -371,6 +392,14 @@ class QL_Database {
         );
         
         $wpdb->query("UPDATE {$p}ql_projects SET status = 'active' WHERE (status IS NULL OR status = '') AND gc_projeto_id IS NOT NULL");
+        
+        // Responsabilidades são de instâncias. As de pessoas, e as de projeto anteriores à 1.6.0, ficam no histórico
+        $old = version_compare(get_option('ql_database_version', '0.0.0'), '1.6.0', '<') ? " OR context_type <> 'global'" : '';
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$p}ql_responsibilities SET status = 'ended', ended_at = %s, notes = TRIM(CONCAT(COALESCE(notes, ''), ' ', %s))
+             WHERE status = 'active' AND (assignee_type = 'person'{$old})",
+            current_time('mysql'), 'Encerrada na atualização: responsabilidades passaram a ser só de instâncias.'
+        ));
         
         // O projeto coletivo já era marcado no mapeamento do Moodle
         if (!$wpdb->get_var("SELECT COUNT(*) FROM {$p}ql_projects WHERE is_coletivo = 1")) {

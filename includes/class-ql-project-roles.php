@@ -57,6 +57,7 @@ class QL_Project_Roles {
         }
         return user_can($user_id, 'manage_options')
             || QL_Organizational_Roles::get_instance()->user_has_role($user_id, 'guia', 'project', $project_id)
+            || in_array('guia', QL_Responsibility_System::get_initial_of($user_id, $project_id), true)
             || QL_Organizational_Roles::get_instance()->user_has_role($user_id, 'guia');
     }
     

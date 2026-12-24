@@ -5,6 +5,23 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.10.0] - 2026-12-24
+
+### Alterado
+- Responsabilidades são de instâncias (círculos, núcleos e assembleias). As de um projeto valem nele; as do Projeto do Coletivo, em todo o coletivo. Exerce a responsabilidade quem participa da instância e tem o papel de mesmo nome; as pessoas de um núcleo são também as dos círculos que o formam
+- Página de responsabilidades refeita: atribuir, transferir e declinar, com prazo opcional, a assembleia ou a decisão de origem, quem exerce e o histórico
+- Ponto de partida: até uma instância assumir, cada responsabilidade fica com quem criou a trilha ou o projeto e, no coletivo, com a administração do site. Se a instância a deixa, volta a essas pessoas. Sem saber quem criou, ou se a pessoa saiu, responde a administração
+- O modo descentralizado exige as seis responsabilidades atribuídas, e não só um círculo no coletivo
+- Banco de dados 1.7.0: prazo, assembleia e encerramento nas responsabilidades, e quem criou cada projeto. As antigas de pessoas ou de um só projeto são encerradas e ficam no histórico
+
+### Adicionado
+- Atribuição de uma responsabilidade ou de todas as que ainda não têm instância, de uma vez
+- Complemento do Moodle 1.1.0: informa quem criou cada trilha
+- Ação `ql_task_panel_end`, para outros plugins completarem o painel da tarefa
+
+### Corrigido
+- Consulta aprovada era registrada como decisão rejeitada
+
 ## [1.9.0] - 2026-12-23
 
 ### Adicionado

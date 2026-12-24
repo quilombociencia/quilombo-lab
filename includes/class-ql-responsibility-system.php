@@ -67,6 +67,12 @@ class QL_Responsibility_System {
         ]
     ];
     
+    /** Quem pode assumir responsabilidades, e como cada tipo é gravado. Pessoas têm papéis; comunidades não assumem no âmbito do coletivo */
+    const ASSIGNEES = ['circulo' => 'circle', 'nucleo' => 'nucleus', 'assembleia' => 'assembly'];
+    
+    /** O último dia do prazo ainda conta. Leva a data de hoje */
+    const IN_FORCE = "r.status = 'active' AND r.assignee_type <> 'person' AND (r.expires_at IS NULL OR r.expires_at >= %s)";
+    
     public static function get_instance() {
         if (self::$instance === null) {
             self::$instance = new self();
@@ -76,39 +82,18 @@ class QL_Responsibility_System {
     
     private function __construct() {
         add_action('ql_install_tables', [$this, 'create_responsibility_tables']);
-        add_action('wp_ajax_ql_assign_responsibility', [$this, 'ajax_assign_responsibility']);
-        add_action('wp_ajax_ql_transfer_responsibility', [$this, 'ajax_transfer_responsibility']);
+        add_action('admin_post_ql_responsibility', [$this, 'handle_form']);
         add_action('wp_ajax_ql_create_consultation', [$this, 'ajax_create_consultation']);
         add_action('wp_ajax_ql_vote_consultation', [$this, 'ajax_vote_consultation']);
     }
     
     /**
-     * Criar tabelas para sistema de responsabilidades
+     * Criar as tabelas de consultas e decisões. A das responsabilidades está em QL_Database
      */
     public function create_responsibility_tables() {
         global $wpdb;
         
         $charset_collate = $wpdb->get_charset_collate();
-        
-        // Tabela de responsabilidades atribuídas
-        $responsibilities_table = $wpdb->prefix . 'ql_responsibilities';
-        $sql1 = "CREATE TABLE $responsibilities_table (
-            id mediumint(9) NOT NULL AUTO_INCREMENT,
-            responsibility_key varchar(50) NOT NULL,
-            assignee_type enum('person', 'circle', 'nucleus') NOT NULL,
-            assignee_id mediumint(9) NOT NULL,
-            context_type enum('global', 'project', 'trail', 'instance') NOT NULL,
-            context_id mediumint(9) NULL,
-            assigned_by mediumint(9) NOT NULL,
-            assigned_at datetime DEFAULT CURRENT_TIMESTAMP,
-            status enum('active', 'transferred', 'declined') DEFAULT 'active',
-            notes text,
-            PRIMARY KEY (id),
-            KEY assignee (assignee_type, assignee_id),
-            KEY context (context_type, context_id),
-            KEY responsibility (responsibility_key),
-            KEY status (status)
-        ) $charset_collate;";
         
         // Tabela de consultas para decisões
         $consultations_table = $wpdb->prefix . 'ql_consultations';
@@ -172,129 +157,376 @@ class QL_Responsibility_System {
         ) $charset_collate;";
         
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-        dbDelta($sql1);
         dbDelta($sql2);
         dbDelta($sql3);
         dbDelta($sql4);
     }
     
+    // ==================== Quem responde por quê ====================
+    
     /**
-     * Atribuir responsabilidade a pessoa ou instância
+     * As responsabilidades são de cada projeto. As do Projeto do Coletivo valem em todo o coletivo, e seu âmbito é 0.
      */
-    public function assign_responsibility($responsibility_key, $assignee_type, $assignee_id, $context_type = 'global', $context_id = null, $assigned_by = null) {
-        global $wpdb;
-        
-        if (!array_key_exists($responsibility_key, self::RESPONSIBILITIES)) {
-            return new WP_Error('invalid_responsibility', 'Responsabilidade inválida');
-        }
-        
-        $assigned_by = $assigned_by ?: get_current_user_id();
-        
-        // Verificar se já existe responsabilidade ativa
-        $responsibilities_table = $wpdb->prefix . 'ql_responsibilities';
-        $existing = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM $responsibilities_table 
-             WHERE responsibility_key = %s 
-             AND assignee_type = %s 
-             AND assignee_id = %d 
-             AND context_type = %s 
-             AND context_id = %s 
-             AND status = 'active'",
-            $responsibility_key, $assignee_type, $assignee_id, $context_type, $context_id
-        ));
-        
-        if ($existing) {
-            return new WP_Error('responsibility_exists', 'Responsabilidade já atribuída');
-        }
-        
-        // Verificar autoridade para atribuir
-        if (!$this->can_assign_responsibility($assigned_by, $responsibility_key, $context_type, $context_id)) {
-            return new WP_Error('insufficient_authority', 'Sem autoridade para atribuir esta responsabilidade');
-        }
-        
-        $data = [
-            'responsibility_key' => $responsibility_key,
-            'assignee_type' => $assignee_type,
-            'assignee_id' => $assignee_id,
-            'context_type' => $context_type,
-            'context_id' => $context_id,
-            'assigned_by' => $assigned_by,
-            'status' => 'active'
-        ];
-        
-        $result = $wpdb->insert($responsibilities_table, $data);
-        
-        if ($result === false) {
-            return new WP_Error('db_error', 'Erro ao atribuir responsabilidade');
-        }
-        
-        $responsibility_id = $wpdb->insert_id;
-        
-        // Disparar hook
-        do_action('ql_responsibility_assigned', $responsibility_id, $responsibility_key, $assignee_type, $assignee_id);
-        
-        return $responsibility_id;
+    public static function get_scope($project_id) {
+        return $project_id && !QL_Public::is_collective_project($project_id) ? (int) $project_id : 0;
+    }
+    
+    private static function in_scope($scope) {
+        return $scope ? "(r.context_type = 'project' AND r.context_id = " . (int) $scope . ')' : "r.context_type = 'global'";
     }
     
     /**
-     * Transferir responsabilidade
+     * Instâncias em uso que podem assumir responsabilidades: em um projeto, só as dele
      */
-    public function transfer_responsibility($responsibility_id, $new_assignee_type, $new_assignee_id, $transferred_by = null) {
+    public static function get_assignable_instances($scope = 0) {
+        global $wpdb;
+        return array_column($wpdb->get_results(
+            "SELECT id, type, name, project_id FROM {$wpdb->prefix}ql_instances
+             WHERE type IN ('" . implode("', '", array_keys(self::ASSIGNEES)) . "') AND status NOT IN ('archived', 'deleted')
+             " . ($scope ? 'AND project_id = ' . (int) $scope : '') . " ORDER BY type, name"
+        ), null, 'id');
+    }
+    
+    public static function get_assemblies() {
+        return array_filter(self::get_assignable_instances(), function($instance) {
+            return $instance->type === 'assembleia';
+        });
+    }
+    
+    /** Em vigor, por ordem de atribuição. @param int|null $scope projeto, 0 para o coletivo ou null para todos */
+    public static function get_active($scope = 0) {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT r.*, i.name AS instance_name, i.type AS instance_type, i.project_id AS instance_project_id, a.name AS assembly_name
+             FROM {$wpdb->prefix}ql_responsibilities r
+             JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND i.status NOT IN ('archived', 'deleted')
+             LEFT JOIN {$wpdb->prefix}ql_instances a ON a.id = r.assembly_id
+             WHERE " . self::IN_FORCE . ($scope === null ? '' : ' AND ' . self::in_scope($scope)) . "
+             ORDER BY r.assigned_at, r.id",
+            current_time('Y-m-d')
+        ));
+    }
+    
+    /** As que terminaram: por prazo, por decisão da instância, por transferência ou com a instância */
+    public static function get_history($scope = 0, $limit = 50) {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT r.*, COALESCE(i.name, u.display_name) AS instance_name, i.type AS instance_type
+             FROM {$wpdb->prefix}ql_responsibilities r
+             LEFT JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND r.assignee_type <> 'person'
+             LEFT JOIN {$wpdb->users} u ON u.ID = r.assignee_id AND r.assignee_type = 'person'
+             WHERE " . self::in_scope($scope) . " AND (NOT (" . self::IN_FORCE . ") OR i.id IS NULL OR i.status IN ('archived', 'deleted'))
+             ORDER BY COALESCE(r.ended_at, r.expires_at, r.assigned_at) DESC, r.id DESC LIMIT %d",
+            current_time('Y-m-d'), $limit
+        ));
+    }
+    
+    // ==================== Ponto de partida: as pessoas que respondem até haver instância ====================
+    
+    /**
+     * Única exceção à regra de que responsabilidades são de instâncias. No coletivo, a administração do site;
+     * nos demais projetos, quem criou a trilha ou o projeto. Se não se sabe quem criou, ou se a pessoa saiu, a administração.
+     * @return array user_id => objeto com user_id, name e email
+     */
+    public static function get_initial_people($project_id = 0) {
+        global $wpdb;
+        $scope = self::get_scope($project_id);
+        $users = [];
+        if ($scope) {
+            $project = $wpdb->get_row($wpdb->prepare(
+                "SELECT p.creator_id, p.owner_id, p.moodle_course_id FROM {$wpdb->prefix}ql_projects p WHERE p.id = %d", $scope
+            ));
+            // Nas trilhas do Moodle, owner_id é só a administração
+            $creator_id = $project ? (int) ($project->creator_id ?: ($project->moodle_course_id ? 0 : $project->owner_id)) : 0;
+            $user = $creator_id && !QL_User_Sync::is_inactive($creator_id) ? get_userdata($creator_id) : null;
+            if ($user && (user_can($user, 'manage_options') || $wpdb->get_var($wpdb->prepare(
+                "SELECT 1 FROM {$wpdb->prefix}ql_project_members WHERE project_id = %d AND user_id = %d LIMIT 1", $scope, $creator_id
+            )))) {
+                $users[] = $user;
+            }
+        }
+        $people = [];
+        foreach ($users ?: get_users(['role' => 'administrator', 'orderby' => 'display_name']) as $user) {
+            if (!QL_User_Sync::is_inactive($user->ID)) {
+                $people[$user->ID] = (object) ['user_id' => (int) $user->ID, 'name' => $user->display_name, 'email' => $user->user_email];
+            }
+        }
+        return $people;
+    }
+    
+    /**
+     * Responsabilidades do projeto que nenhuma instância assumiu ainda, ou que ficaram sem instância:
+     * seguem com quem responde inicialmente, para o projeto nunca ficar sem ninguém.
+     */
+    public static function get_initial_keys($project_id = 0) {
+        $scope = self::get_scope($project_id);
+        $taken = array_column(self::get_active($scope), 'responsibility_key');
+        // Instância do projeto que já responde em todo o coletivo responde também nele
+        foreach ($scope ? self::get_active() : [] as $item) {
+            if ((int) $item->instance_project_id === $scope) {
+                $taken[] = $item->responsibility_key;
+            }
+        }
+        return array_values(array_diff(array_keys(self::RESPONSIBILITIES), $taken));
+    }
+    
+    /** Responsabilidades que a pessoa ainda tem por ter criado o projeto ou, no coletivo, pela administração */
+    public static function get_initial_of($user_id, $project_id = 0) {
+        return isset(self::get_initial_people($project_id)[$user_id]) ? self::get_initial_keys($project_id) : [];
+    }
+    
+    /**
+     * Pessoas da instância e os papéis que exercem nela. As de um núcleo são também as dos círculos que o formam.
+     * Valem os papéis globais e os do projeto do círculo.
+     * @return array user_id => objeto com user_id, name, email e roles
+     */
+    public static function get_people($instance_id) {
+        global $wpdb;
+        $people = [];
+        foreach ($wpdb->get_results($wpdb->prepare(
+            "SELECT DISTINCT m.user_id, u.display_name AS name, u.user_email AS email, r.role_key
+             FROM {$wpdb->prefix}ql_instances i
+             JOIN {$wpdb->prefix}ql_instances mi ON " . self::part_of('mi', 'i') . "
+             JOIN {$wpdb->prefix}ql_instance_members m ON m.instance_id = mi.id AND m.status = 'active'
+             JOIN {$wpdb->users} u ON u.ID = m.user_id
+             LEFT JOIN {$wpdb->prefix}ql_user_organizational_roles r ON r.user_id = m.user_id AND " . self::role_applies('r', 'mi') . "
+             WHERE i.id = %d AND i.status NOT IN ('archived', 'deleted') ORDER BY u.display_name",
+            current_time('mysql'), $instance_id
+        )) as $row) {
+            if (QL_User_Sync::is_inactive($row->user_id)) {
+                continue;
+            }
+            $people[$row->user_id] = $people[$row->user_id] ?? (object) [
+                'user_id' => (int) $row->user_id, 'name' => $row->name, 'email' => $row->email, 'roles' => []
+            ];
+            if ($row->role_key) {
+                $people[$row->user_id]->roles[] = $row->role_key;
+            }
+        }
+        return $people;
+    }
+    
+    /**
+     * Responsabilidades que a pessoa exerce no projeto: as das instâncias dela em que tem o papel correspondente,
+     * assumidas nele ou em todo o coletivo, e as iniciais. Sem projeto, as do coletivo.
+     */
+    public static function get_exercised($user_id, $project_id = 0) {
+        global $wpdb;
+        $scope = self::get_scope($project_id);
+        $keys = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT r.responsibility_key
+             FROM {$wpdb->prefix}ql_responsibilities r
+             JOIN {$wpdb->prefix}ql_instances i ON i.id = r.assignee_id AND i.status NOT IN ('archived', 'deleted')
+             JOIN {$wpdb->prefix}ql_instances mi ON " . self::part_of('mi', 'i') . "
+             JOIN {$wpdb->prefix}ql_instance_members m ON m.instance_id = mi.id AND m.status = 'active' AND m.user_id = %d
+             JOIN {$wpdb->prefix}ql_user_organizational_roles o ON o.user_id = m.user_id AND o.role_key = r.responsibility_key
+                AND " . self::role_applies('o', 'mi') . "
+             WHERE " . self::IN_FORCE . ' AND (' . self::in_scope(0) . ($scope ? ' OR ' . self::in_scope($scope) : '') . ')',
+            $user_id, current_time('mysql'), current_time('Y-m-d')
+        ));
+        return array_values(array_unique(array_merge($keys, self::get_initial_of($user_id, $scope))));
+    }
+    
+    public static function has_responsibility($user_id, $key, $project_id = 0) {
+        return in_array($key, self::get_exercised($user_id, $project_id), true);
+    }
+    
+    private static function part_of($part, $whole) {
+        global $wpdb;
+        return "{$part}.status NOT IN ('archived', 'deleted') AND ({$part}.id = {$whole}.id OR ({$whole}.type = 'nucleo' AND {$part}.type = 'circulo'
+            AND ({$part}.parent_instance_id = {$whole}.id OR EXISTS (SELECT 1 FROM {$wpdb->prefix}ql_instance_relationships rel
+                WHERE rel.parent_instance_id = {$whole}.id AND rel.child_instance_id = {$part}.id))))";
+    }
+    
+    private static function role_applies($role, $instance) {
+        return "{$role}.is_active = 1 AND ({$role}.expires_at IS NULL OR {$role}.expires_at > %s)
+            AND ({$role}.context_type = 'global' OR ({$role}.context_type = 'project' AND {$role}.context_id = {$instance}.project_id))";
+    }
+    
+    // ==================== Assumir, transferir e declinar ====================
+    
+    /** Que responsabilidades a pessoa pode atribuir: todas, a administração e quem exerce Gestão ou Documentação; as iniciais, quem as tem */
+    public static function get_assignable_keys($user_id, $project_id = 0) {
+        return user_can($user_id, 'manage_options') || array_intersect(['gestao', 'documentacao'], self::get_exercised($user_id, $project_id))
+            ? array_keys(self::RESPONSIBILITIES)
+            : self::get_initial_of($user_id, $project_id);
+    }
+    
+    /** Transferir e declinar cabe também às pessoas da instância que têm o papel correspondente */
+    public static function can_release($user_id, $responsibility) {
+        if (in_array($responsibility->responsibility_key, self::get_assignable_keys($user_id, self::scope_of($responsibility)), true)) {
+            return true;
+        }
+        $people = self::get_people($responsibility->assignee_id);
+        return isset($people[$user_id]) && in_array($responsibility->responsibility_key, $people[$user_id]->roles, true);
+    }
+    
+    private static function scope_of($responsibility) {
+        return $responsibility->context_type === 'project' ? (int) $responsibility->context_id : 0;
+    }
+    
+    /**
+     * @param array $data project_id (vazio: todo o coletivo), expires_at (último dia, opcional), assembly_id e notes:
+     *                    um dos dois diz de onde veio a decisão
+     * @return int|WP_Error
+     */
+    public function assign($key, $instance_id, $data = []) {
+        $scope = self::get_scope((int) ($data['project_id'] ?? 0));
+        if (isset(self::RESPONSIBILITIES[$key]) && !in_array($key, self::get_assignable_keys(get_current_user_id(), $scope), true)) {
+            return new WP_Error('insufficient_authority', __('Você não pode atribuir essa responsabilidade', 'quilombo-lab'));
+        }
+        return $this->insert($key, $instance_id, $data, $scope);
+    }
+    
+    /**
+     * Passar à instância, de uma vez, todas as que ainda estão com quem responde inicialmente
+     * @return int|WP_Error quantas foram atribuídas
+     */
+    public function assign_all($instance_id, $data = []) {
+        global $wpdb;
+        $scope = self::get_scope((int) ($data['project_id'] ?? 0));
+        $keys = array_intersect(self::get_initial_keys($scope), self::get_assignable_keys(get_current_user_id(), $scope));
+        if (!$keys) {
+            return new WP_Error('nothing_to_assign', __('Não há responsabilidades iniciais que você possa passar a uma instância', 'quilombo-lab'));
+        }
+        $ids = [];
+        foreach ($keys as $key) {
+            $id = $this->insert($key, $instance_id, $data, $scope);
+            if (is_wp_error($id)) {
+                // Todas ou nenhuma
+                foreach ($ids as $done) {
+                    $wpdb->delete($wpdb->prefix . 'ql_responsibilities', ['id' => $done]);
+                }
+                return $id;
+            }
+            $ids[] = $id;
+        }
+        return count($ids);
+    }
+    
+    private function insert($key, $instance_id, $data, $scope) {
         global $wpdb;
         
-        $transferred_by = $transferred_by ?: get_current_user_id();
-        $responsibilities_table = $wpdb->prefix . 'ql_responsibilities';
+        if (!isset(self::RESPONSIBILITIES[$key])) {
+            return new WP_Error('invalid_responsibility', __('Escolha a responsabilidade', 'quilombo-lab'));
+        }
+        $instance = self::get_assignable_instances($scope)[$instance_id] ?? null;
+        if (!$instance) {
+            return new WP_Error('invalid_instance', $scope
+                ? __('Escolha um círculo, um núcleo ou uma assembleia em uso neste projeto', 'quilombo-lab')
+                : __('Responsabilidades são de círculos, núcleos e assembleias. Escolha uma instância em uso', 'quilombo-lab'));
+        }
+        foreach (self::get_active($scope) as $item) {
+            if ((int) $item->assignee_id === (int) $instance_id && $item->responsibility_key === $key) {
+                return new WP_Error('responsibility_exists', __('Essa instância já tem essa responsabilidade', 'quilombo-lab'));
+            }
+        }
         
-        // Buscar responsabilidade atual
-        $responsibility = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM $responsibilities_table WHERE id = %d AND status = 'active'",
-            $responsibility_id
-        ));
+        $until = trim((string) ($data['expires_at'] ?? ''));
+        if ($until !== '') {
+            $date = DateTime::createFromFormat('!Y-m-d', $until);
+            if (!$date || $date->format('Y-m-d') !== $until || $until < current_time('Y-m-d')) {
+                return new WP_Error('invalid_date', __('O prazo precisa ser uma data de hoje em diante', 'quilombo-lab'));
+            }
+        }
+        $assembly_id = (int) ($data['assembly_id'] ?? 0);
+        if ($assembly_id && !isset(self::get_assemblies()[$assembly_id])) {
+            return new WP_Error('invalid_assembly', __('Assembleia não encontrada', 'quilombo-lab'));
+        }
+        $notes = sanitize_textarea_field($data['notes'] ?? '');
+        if (!$assembly_id && $notes === '') {
+            return new WP_Error('no_decision', __('Informe a assembleia que decidiu ou, se ela não está registrada, a data e a decisão nas observações', 'quilombo-lab'));
+        }
         
+        if (!$wpdb->insert($wpdb->prefix . 'ql_responsibilities', [
+            'responsibility_key' => $key,
+            'assignee_type' => self::ASSIGNEES[$instance->type],
+            'assignee_id' => $instance_id,
+            'context_type' => $scope ? 'project' : 'global',
+            'context_id' => $scope ?: null,
+            'assembly_id' => $assembly_id ?: null,
+            'expires_at' => $until ?: null,
+            'assigned_by' => get_current_user_id(),
+            'assigned_at' => current_time('mysql'),
+            'status' => 'active',
+            'notes' => $notes
+        ])) {
+            return new WP_Error('db_error', __('Erro ao gravar a responsabilidade', 'quilombo-lab'));
+        }
+        
+        $id = $wpdb->insert_id;
+        do_action('ql_responsibility_assigned', $id, $key, self::ASSIGNEES[$instance->type], $instance_id);
+        return $id;
+    }
+    
+    /** @return object|WP_Error */
+    private function get_to_release($id) {
+        $responsibility = array_column(self::get_active(null), null, 'id')[$id] ?? null;
         if (!$responsibility) {
-            return new WP_Error('responsibility_not_found', 'Responsabilidade não encontrada');
+            return new WP_Error('responsibility_not_found', __('Essa responsabilidade não está mais em vigor', 'quilombo-lab'));
+        }
+        return self::can_release(get_current_user_id(), $responsibility)
+            ? $responsibility
+            : new WP_Error('cannot_transfer', __('Só quem exerce essa responsabilidade na instância, a Gestão, a Documentação ou a administração podem fazer isso', 'quilombo-lab'));
+    }
+    
+    public function transfer($id, $instance_id, $data = []) {
+        $current = $this->get_to_release($id);
+        if (is_wp_error($current)) {
+            return $current;
+        }
+        $new_id = $this->insert($current->responsibility_key, $instance_id, $data, self::scope_of($current));
+        if (is_wp_error($new_id)) {
+            return $new_id;
+        }
+        $this->end($id, 'transferred');
+        do_action('ql_responsibility_transferred', $id, $new_id);
+        return $new_id;
+    }
+    
+    public function decline($id, $notes = '') {
+        $current = $this->get_to_release($id);
+        if (is_wp_error($current)) {
+            return $current;
+        }
+        $notes = sanitize_textarea_field($notes);
+        if ($notes === '') {
+            return new WP_Error('no_reason', __('Informe o motivo nas observações', 'quilombo-lab'));
+        }
+        $this->end($id, 'declined', trim($current->notes . "\n" . $notes));
+        do_action('ql_responsibility_declined', $id);
+        return true;
+    }
+    
+    private function end($id, $status, $notes = null) {
+        global $wpdb;
+        $wpdb->update($wpdb->prefix . 'ql_responsibilities', [
+            'status' => $status, 'ended_at' => current_time('mysql'), 'ended_by' => get_current_user_id()
+        ] + ($notes === null ? [] : ['notes' => $notes]), ['id' => $id]);
+    }
+    
+    public function handle_form() {
+        check_admin_referer('ql_responsibility');
+        $data = wp_unslash($_POST);
+        $op = sanitize_key($data['op'] ?? '');
+        $id = (int) ($data['id'] ?? 0);
+        $instance_id = (int) ($data['instance_id'] ?? 0);
+        
+        if ($op === 'assign') {
+            $key = sanitize_key($data['responsibility_key'] ?? '');
+            $result = $key === 'all' ? $this->assign_all($instance_id, $data) : $this->assign($key, $instance_id, $data);
+        } elseif ($op === 'transfer') {
+            $result = $this->transfer($id, $instance_id, $data);
+        } else {
+            $result = $this->decline($id, $data['notes'] ?? '');
         }
         
-        // Verificar autoridade para transferir
-        if (!$this->can_transfer_responsibility($transferred_by, $responsibility)) {
-            return new WP_Error('cannot_transfer', 'Sem autoridade para transferir esta responsabilidade');
-        }
-        
-        // Marcar responsabilidade atual como transferida
-        $wpdb->update(
-            $responsibilities_table,
-            ['status' => 'transferred'],
-            ['id' => $responsibility_id],
-            ['%s'],
-            ['%d']
-        );
-        
-        // Criar nova atribuição
-        $new_responsibility_id = $this->assign_responsibility(
-            $responsibility->responsibility_key,
-            $new_assignee_type,
-            $new_assignee_id,
-            $responsibility->context_type,
-            $responsibility->context_id,
-            $transferred_by
-        );
-        
-        if (is_wp_error($new_responsibility_id)) {
-            // Reverter status se falhar
-            $wpdb->update(
-                $responsibilities_table,
-                ['status' => 'active'],
-                ['id' => $responsibility_id],
-                ['%s'],
-                ['%d']
-            );
-            return $new_responsibility_id;
-        }
-        
-        // Disparar hook
-        do_action('ql_responsibility_transferred', $responsibility_id, $new_responsibility_id);
-        
-        return $new_responsibility_id;
+        $done = ['assign' => ($key ?? '') === 'all' ? __('Responsabilidades atribuídas.', 'quilombo-lab') : __('Responsabilidade atribuída.', 'quilombo-lab'), 'transfer' => __('Responsabilidade transferida.', 'quilombo-lab')];
+        set_transient('ql_responsibility_' . get_current_user_id(), is_wp_error($result)
+            ? ['error', $result->get_error_message()]
+            : ['success', $done[$op] ?? __('A instância deixou a responsabilidade.', 'quilombo-lab')], 60);
+        wp_safe_redirect(add_query_arg('projeto', (int) ($data['project_id'] ?? 0), admin_url('admin.php?page=quilombo-lab-responsibilities')));
+        exit;
     }
     
     /**
@@ -414,86 +646,6 @@ class QL_Responsibility_System {
     }
     
     /**
-     * Verificar se pode atribuir responsabilidade
-     */
-    private function can_assign_responsibility($user_id, $responsibility_key, $context_type, $context_id) {
-        // Administradores podem atribuir qualquer responsabilidade
-        if (user_can($user_id, 'manage_options')) {
-            return true;
-        }
-        
-        // Verificar se tem responsabilidade de gestão no contexto
-        if ($this->has_responsibility($user_id, 'gestao', $context_type, $context_id)) {
-            return true;
-        }
-        
-        // Verificar se é guia da trilha/projeto
-        if ($context_type === 'project' && $this->has_responsibility($user_id, 'guia', $context_type, $context_id)) {
-            return true;
-        }
-        
-        return false;
-    }
-    
-    /**
-     * Verificar se pode transferir responsabilidade
-     */
-    private function can_transfer_responsibility($user_id, $responsibility) {
-        // Próprio responsável pode transferir
-        if ($responsibility->assignee_type === 'person' && $responsibility->assignee_id == $user_id) {
-            return true;
-        }
-        
-        // Quem atribuiu pode transferir
-        if ($responsibility->assigned_by == $user_id) {
-            return true;
-        }
-        
-        // Gestão pode transferir
-        if ($this->has_responsibility($user_id, 'gestao', $responsibility->context_type, $responsibility->context_id)) {
-            return true;
-        }
-        
-        return false;
-    }
-    
-    /**
-     * Verificar se tem responsabilidade específica
-     */
-    public function has_responsibility($user_id, $responsibility_key, $context_type = null, $context_id = null) {
-        global $wpdb;
-        
-        $responsibilities_table = $wpdb->prefix . 'ql_responsibilities';
-        
-        $where_conditions = [
-            "responsibility_key = %s",
-            "assignee_type = 'person'",
-            "assignee_id = %d",
-            "status = 'active'"
-        ];
-        $where_values = [$responsibility_key, $user_id];
-        
-        if ($context_type) {
-            $where_conditions[] = "context_type = %s";
-            $where_values[] = $context_type;
-            
-            if ($context_id) {
-                $where_conditions[] = "context_id = %d";
-                $where_values[] = $context_id;
-            }
-        }
-        
-        $where_clause = implode(' AND ', $where_conditions);
-        
-        $count = $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM $responsibilities_table WHERE $where_clause",
-            $where_values
-        ));
-        
-        return $count > 0;
-    }
-    
-    /**
      * Verificar se pode votar em consulta
      */
     private function can_vote_consultation($user_id, $consultation) {
@@ -600,6 +752,7 @@ class QL_Responsibility_System {
             );
             
             // Criar registro de decisão
+            $consultation->status = $new_status;
             $this->create_decision_record($consultation);
             
             // Disparar hook
@@ -670,100 +823,10 @@ class QL_Responsibility_System {
     }
     
     /**
-     * Obter responsabilidades ativas
-     */
-    public function get_active_responsibilities($filters = []) {
-        global $wpdb;
-        
-        $responsibilities_table = $wpdb->prefix . 'ql_responsibilities';
-        
-        $where_conditions = ["status = 'active'"];
-        $where_values = [];
-        
-        if (isset($filters['responsibility_key'])) {
-            $where_conditions[] = "responsibility_key = %s";
-            $where_values[] = $filters['responsibility_key'];
-        }
-        
-        if (isset($filters['assignee_type'])) {
-            $where_conditions[] = "assignee_type = %s";
-            $where_values[] = $filters['assignee_type'];
-        }
-        
-        if (isset($filters['assignee_id'])) {
-            $where_conditions[] = "assignee_id = %d";
-            $where_values[] = $filters['assignee_id'];
-        }
-        
-        if (isset($filters['context_type'])) {
-            $where_conditions[] = "context_type = %s";
-            $where_values[] = $filters['context_type'];
-        }
-        
-        if (isset($filters['context_id'])) {
-            $where_conditions[] = "context_id = %d";
-            $where_values[] = $filters['context_id'];
-        }
-        
-        $where_clause = implode(' AND ', $where_conditions);
-        $query = "SELECT * FROM $responsibilities_table WHERE $where_clause ORDER BY assigned_at DESC";
-        
-        if (empty($where_values)) {
-            return $wpdb->get_results($query);
-        } else {
-            return $wpdb->get_results($wpdb->prepare($query, $where_values));
-        }
-    }
-    
-    /**
      * Obter definições de responsabilidades
      */
     public static function get_responsibility_definitions() {
         return self::RESPONSIBILITIES;
-    }
-    
-    /**
-     * AJAX - Atribuir responsabilidade
-     */
-    public function ajax_assign_responsibility() {
-        if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
-            wp_die('Nonce inválido');
-        }
-        
-        $responsibility_key = sanitize_text_field($_POST['responsibility_key']);
-        $assignee_type = sanitize_text_field($_POST['assignee_type']);
-        $assignee_id = intval($_POST['assignee_id']);
-        $context_type = sanitize_text_field($_POST['context_type'] ?? 'global');
-        $context_id = !empty($_POST['context_id']) ? intval($_POST['context_id']) : null;
-        
-        $result = $this->assign_responsibility($responsibility_key, $assignee_type, $assignee_id, $context_type, $context_id);
-        
-        if (is_wp_error($result)) {
-            wp_send_json_error(['message' => $result->get_error_message()]);
-        } else {
-            wp_send_json_success(['message' => 'Responsabilidade atribuída com sucesso', 'id' => $result]);
-        }
-    }
-    
-    /**
-     * AJAX - Transferir responsabilidade
-     */
-    public function ajax_transfer_responsibility() {
-        if (!wp_verify_nonce($_POST['nonce'], 'ql_admin_nonce')) {
-            wp_die('Nonce inválido');
-        }
-        
-        $responsibility_id = intval($_POST['responsibility_id']);
-        $new_assignee_type = sanitize_text_field($_POST['new_assignee_type']);
-        $new_assignee_id = intval($_POST['new_assignee_id']);
-        
-        $result = $this->transfer_responsibility($responsibility_id, $new_assignee_type, $new_assignee_id);
-        
-        if (is_wp_error($result)) {
-            wp_send_json_error(['message' => $result->get_error_message()]);
-        } else {
-            wp_send_json_success(['message' => 'Responsabilidade transferida com sucesso', 'new_id' => $result]);
-        }
     }
     
     /**
