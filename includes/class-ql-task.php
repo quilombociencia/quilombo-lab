@@ -9,6 +9,11 @@ if (!defined('ABSPATH')) {
 
 class QL_Task {
     
+    const MAX_INSTALLMENTS = 60;
+    
+    /** Intervalo entre as parcelas da despesa, em meses */
+    const EXPENSE_INTERVALS = ['mensal' => 1, 'trimestral' => 3, 'anual' => 12];
+    
     private static $instance = null;
     private $table_name;
     
@@ -131,12 +136,19 @@ class QL_Task {
             'story_points' => 'intval',
             'estimated_cost' => 'floatval',
             'actual_cost' => 'floatval',
+            'expense_date' => 'sanitize_text_field',
+            'expense_installments' => function($value) {
+                return max(1, min(self::MAX_INSTALLMENTS, intval($value)));
+            },
+            'expense_interval' => function($value) {
+                return isset(self::EXPENSE_INTERVALS[$value]) ? $value : 'mensal';
+            },
             'color' => 'sanitize_hex_color',
             'color_id' => 'sanitize_key',
             'tags' => 'sanitize_text_field',
             'reference' => 'sanitize_text_field'
         ];
-        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'color'];
+        $nullable = ['assigned_user_id', 'owner_id', 'start_date', 'due_date', 'expense_date', 'color'];
         
         $fields = [];
         foreach ($sanitizers as $field => $sanitizer) {

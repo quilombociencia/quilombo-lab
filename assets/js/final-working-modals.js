@@ -177,10 +177,7 @@
                                             <input type="number" name="estimated_hours" value="${taskData.estimated_hours || ''}" step="0.5" min="0">
                                         </div>
                                     </div>
-                                    <div class="ql-final-field">
-                                        <label>Custo (R$)</label>
-                                        <input type="number" name="estimated_cost" value="${parseFloat(taskData.estimated_cost) || ''}" step="0.01" min="0">
-                                    </div>
+                                    ${this.expenseFields(taskData)}
                                 </div>
                                 
                                 <div class="ql-final-meta">
@@ -286,10 +283,7 @@
                                         <label>Data Limite (opcional)</label>
                                         <input type="date" name="due_date">
                                     </div>
-                                    <div class="ql-final-field">
-                                        <label>Custo em R$ (opcional)</label>
-                                        <input type="number" name="estimated_cost" step="0.01" min="0">
-                                    </div>
+                                    ${this.expenseFields({})}
                                 </div>
                             </form>
                         </div>
@@ -485,6 +479,67 @@
             }
         },
         
+        // Custo da tarefa e como ele será pago: cada parcela vira uma despesa prevista na Gestão Coletiva
+        expenseFields: function(task) {
+            var interval = task.expense_interval || 'mensal';
+            var option = function(value, label) {
+                return '<option value="' + value + '"' + (interval === value ? ' selected' : '') + '>' + label + '</option>';
+            };
+            return `
+                <div class="ql-final-row">
+                    <div class="ql-final-col">
+                        <label>Custo total em R$ (opcional)</label>
+                        <input type="number" name="estimated_cost" value="${parseFloat(task.estimated_cost) || ''}" step="0.01" min="0">
+                    </div>
+                    <div class="ql-final-col">
+                        <label>Data da despesa</label>
+                        <input type="date" name="expense_date" value="${task.expense_date || ''}">
+                    </div>
+                </div>
+                <div class="ql-final-row">
+                    <div class="ql-final-col">
+                        <label>Número de parcelas</label>
+                        <input type="number" name="expense_installments" value="${parseInt(task.expense_installments, 10) || 1}" step="1" min="1" max="60">
+                    </div>
+                    <div class="ql-final-col">
+                        <label>Intervalo entre as parcelas</label>
+                        <select name="expense_interval">
+                            ${option('mensal', 'Mensal')}${option('trimestral', 'Trimestral')}${option('anual', 'Anual')}
+                        </select>
+                    </div>
+                </div>
+                <p class="ql-expense-summary" aria-live="polite" style="margin: 0 0 15px; color: #50575e;"></p>
+            `;
+        },
+        
+        updateExpenseSummary: function() {
+            var $form = $('#ql-final-edit-form, #ql-final-create-form');
+            var cents = Math.round((parseFloat($form.find('[name=estimated_cost]').val()) || 0) * 100);
+            var count = Math.max(1, Math.min(60, parseInt($form.find('[name=expense_installments]').val(), 10) || 1));
+            var date = $form.find('[name=expense_date]').val();
+            var money = function(value) {
+                return 'R$ ' + (value / 100).toFixed(2).replace('.', ',');
+            };
+            
+            $form.find('[name=expense_interval]').prop('disabled', count === 1);
+            
+            var text = '';
+            if (cents > 0) {
+                var extra = cents % count;
+                text = count === 1
+                    ? 'Uma despesa de ' + money(cents)
+                    : count + ' parcelas de ' + money(Math.floor(cents / count)) + (extra ? ' (R$ 0,01 a mais em ' + extra + ')' : '');
+                text += date
+                    ? (count === 1 ? ' em ' : ', a primeira em ') + date.split('-').reverse().join('/')
+                    : (count === 1 ? ' na data limite da tarefa' : ', a primeira na data limite da tarefa') + ' ou, sem ela, hoje';
+                text += '. Parcelas já efetivadas não mudam.';
+                if (typeof ql_admin !== 'undefined' && ql_admin.gc_expenses_off) {
+                    text = '⚠️ Este custo não será lançado na Gestão Coletiva: "Auto-criar Lançamentos" está desligado nas Configurações de Integrações.';
+                }
+            }
+            $form.find('.ql-expense-summary').text(text);
+        },
+        
         getFormData: function(formSelector) {
             var data = {};
             $(formSelector + ' input, ' + formSelector + ' select, ' + formSelector + ' textarea').each(function() {
@@ -501,6 +556,11 @@
         
         attachModalEvents: function() {
             var self = this;
+            
+            $('#ql-final-edit-form, #ql-final-create-form').on('input change', '[name=estimated_cost], [name^=expense_]', function() {
+                self.updateExpenseSummary();
+            });
+            this.updateExpenseSummary();
             
             // Eventos ESC para fechar modal
             $(document).off('keydown.ql-modal').on('keydown.ql-modal', function(e) {
