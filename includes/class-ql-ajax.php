@@ -106,6 +106,31 @@ class QL_Ajax {
     }
     
     /**
+     * Responsável, horas estimadas e remuneração, do formulário. Os valores são validados em QL_Task
+     */
+    private function read_work_fields($project_id, $task = null) {
+        $posted = wp_unslash($_POST);
+        $data = array_intersect_key($posted, array_flip([
+            'estimated_hours', 'work_type', 'work_payer', 'labor_basis', 'hourly_rate', 'labor_cost', 'labor_date',
+            'labor_installments', 'labor_interval', 'labor_recurring', 'labor_min', 'labor_max'
+        ]));
+        if (isset($posted['time_estimated']) && !isset($data['estimated_hours'])) {
+            $data['estimated_hours'] = $posted['time_estimated'];
+        }
+        if (isset($data['estimated_hours'])) {
+            $data['estimated_hours'] = max(0, (float) $data['estimated_hours']);
+        }
+        
+        if (isset($posted['assignee_id']) && !isset($posted['assignee'])) {
+            $posted['assignee'] = intval($posted['assignee_id']) ? 'u:' . intval($posted['assignee_id']) : '';
+        }
+        if (isset($posted['assignee'])) {
+            $data += QL_Work::read_assignee($posted['assignee'], $project_id, $task);
+        }
+        return $data;
+    }
+    
+    /**
      * Criar tarefa
      */
     public function create_task() {
@@ -136,12 +161,10 @@ class QL_Ajax {
                 'column_id' => $column_id,
                 'board_id' => $column_data->board_id,
                 'project_id' => $column_data->project_id,
-                'assigned_user_id' => !empty($_POST['assignee_id']) ? intval($_POST['assignee_id']) : null,
                 'priority' => sanitize_text_field($_POST['priority'] ?? 'normal'),
                 'status' => sanitize_text_field($_POST['status'] ?? 'open'),
                 'due_date' => !empty($_POST['due_date']) ? sanitize_text_field($_POST['due_date']) : null,
                 'start_date' => !empty($_POST['start_date']) ? sanitize_text_field($_POST['start_date']) : null,
-                'time_estimated' => !empty($_POST['time_estimated']) ? floatval($_POST['time_estimated']) : 0,
                 'score' => intval($_POST['score'] ?? 0),
                 'estimated_cost' => max(0, floatval($_POST['estimated_cost'] ?? 0)),
                 'expense_date' => $_POST['expense_date'] ?? null,
@@ -154,6 +177,7 @@ class QL_Ajax {
                 'tags' => sanitize_text_field($_POST['tags'] ?? ''),
                 'reference' => sanitize_text_field($_POST['reference'] ?? '')
             ];
+            $task_data += $this->read_work_fields($column_data->project_id);
             
             if (!class_exists('QL_Task')) {
                 throw new Exception('Classe QL_Task não encontrada');
@@ -207,10 +231,8 @@ class QL_Ajax {
                 $task_data['reference'] = sanitize_text_field($_POST['reference']);
             }
             
-            // Atribuição e status
-            if (isset($_POST['assignee_id'])) {
-                $task_data['assigned_user_id'] = !empty($_POST['assignee_id']) ? intval($_POST['assignee_id']) : null;
-            }
+            $current = QL_Task::get_instance()->get_by_id($task_id);
+            $task_data += $this->read_work_fields($current['project_id'], $current);
             
             if (isset($_POST['status'])) {
                 $task_data['status'] = sanitize_text_field($_POST['status']);
@@ -221,10 +243,6 @@ class QL_Ajax {
             }
             
             // Tempo e pontuação
-            if (isset($_POST['time_estimated'])) {
-                $task_data['time_estimated'] = !empty($_POST['time_estimated']) ? floatval($_POST['time_estimated']) : 0;
-            }
-            
             if (isset($_POST['score'])) {
                 $task_data['score'] = intval($_POST['score']);
             }
