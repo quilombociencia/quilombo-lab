@@ -269,8 +269,9 @@
                 },
                 
                 update: function(event, ui) {
-                    // Só executar se a tarefa mudou de posição na mesma coluna
-                    if (ui.sender === null) {
+                    // Só na mesma coluna. Ao mudar de coluna, a de origem também dispara este evento,
+                    // e avisar o servidor por ela devolveria a tarefa
+                    if (ui.sender === null && $.contains(this, ui.item[0])) {
                         var taskId = ui.item.data('task-id');
                         var columnId = $(this).closest('.ql-kanban-column').data('column-id');
                         var newPosition = ui.item.index();

@@ -22,6 +22,7 @@ class QL_Task {
     const STATUS_CLOSED = 'closed';
     const STATUS_COMPLETED = 'completed';
     const STATUS_IN_PROGRESS = 'in_progress';
+    const STATUS_REVIEW = 'review';
     
     // Prioridades
     const PRIORITY_LOW = 1;
@@ -142,6 +143,15 @@ class QL_Task {
             },
             'expense_interval' => function($value) {
                 return isset(self::EXPENSE_INTERVALS[$value]) ? $value : 'mensal';
+            },
+            'expense_recurring' => function($value) {
+                return $value ? 1 : 0;
+            },
+            'expense_min' => function($value) {
+                return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
+            },
+            'expense_max' => function($value) {
+                return is_numeric($value) && $value > 0 ? round((float) $value, 2) : null;
             },
             'color' => 'sanitize_hex_color',
             'color_id' => 'sanitize_key',
@@ -382,25 +392,57 @@ class QL_Task {
     }
     
     /**
-     * A última coluna dos quadros se chama "Concluído" ou "Concluída", conforme o modelo
+     * Estado que a coluna representa. As colunas têm nomes livres: valem os nomes dos modelos e, sem
+     * eles, a ordem. A primeira é o que está por começar; a última conclui, se nenhuma se chama "Concluída"
      */
-    private function is_done_column($name) {
-        return (bool) preg_match('/^\s*conclu[ií]d[oa]s?\s*$/iu', (string) $name);
+    private function status_for_column($column) {
+        global $wpdb;
+        
+        $matches = function($pattern, $name) {
+            return (bool) preg_match('/^\s*(' . $pattern . ')\s*$/iu', (string) $name);
+        };
+        $done = 'conclu[ií]d[oa]s?';
+        
+        if ($matches($done, $column->name)) {
+            return self::STATUS_COMPLETED;
+        }
+        if ($matches('backlog|(a|para) fazer', $column->name)) {
+            return self::STATUS_OPEN;
+        }
+        
+        $names = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, name FROM {$wpdb->prefix}ql_columns WHERE board_id = %d ORDER BY position ASC, id ASC",
+            $column->board_id
+        ));
+        if ($names[0]->id == $column->id) {
+            return self::STATUS_OPEN;
+        }
+        $has_done = array_filter($names, function($other) use ($matches, $done) {
+            return $matches($done, $other->name);
+        });
+        if (!$has_done && end($names)->id == $column->id) {
+            return self::STATUS_COMPLETED;
+        }
+        
+        return $matches('(em )?revis[ãa]o|avalia[çc][ãa]o|valida[çc][ãa]o', $column->name)
+            ? self::STATUS_REVIEW
+            : self::STATUS_IN_PROGRESS;
     }
     
     /**
-     * Chegar à coluna de conclusão conclui a tarefa; sair dela reabre
+     * Mudar de coluna muda o estado. Reordenar na mesma coluna mantém o que foi escolhido no formulário,
+     * e uma tarefa fechada continua fechada ao chegar à coluna de conclusão
      */
-    private function match_status_to_column($task_id, $old_data, $column_name) {
-        $finished = in_array($old_data['status'], ['completed', 'closed'], true);
-        
-        if ($this->is_done_column($column_name)) {
-            if (!$finished) {
-                $this->update($task_id, ['status' => 'completed']);
-            }
-        } elseif ($old_data['status'] === 'completed' && $this->is_done_column($old_data['column_name'])) {
-            $this->update($task_id, ['status' => 'in_progress']);
+    private function match_status_to_column($task_id, $old_data, $column) {
+        if ($old_data['column_id'] == $column->id) {
+            return;
         }
+        
+        $status = $this->status_for_column($column);
+        if ($status === $old_data['status'] || ($status === self::STATUS_COMPLETED && $old_data['status'] === self::STATUS_CLOSED)) {
+            return;
+        }
+        $this->update($task_id, ['status' => $status]);
     }
     
     /**
@@ -449,7 +491,7 @@ class QL_Task {
             
             do_action('ql_task_moved', $task_id, $column_id, $old_data['column_id']);
             
-            $this->match_status_to_column($task_id, $old_data, $column->name);
+            $this->match_status_to_column($task_id, $old_data, $column);
         }
         
         return $result !== false;
