@@ -165,3 +165,37 @@
     border-left: 3px solid #c3c4c7;
     overflow-wrap: anywhere;
 }
+
+/* Formulários da documentação */
+.ql-part-field {
+    margin: 0 0 18px;
+}
+
+.ql-part-form .ql-part-field label {
+    margin: 0;
+}
+
+.ql-part-field .description {
+    margin: 2px 0 0;
+}
+
+.ql-part-answers dt {
+    font-weight: 600;
+}
+
+.ql-part-answers dd {
+    margin: 2px 0 14px;
+    overflow-wrap: anywhere;
+}
+
+.ql-part-answers ul {
+    margin: 0;
+}
+
+.ql-part-choices li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: center;
+    margin-bottom: 10px;
+}

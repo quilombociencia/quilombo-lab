@@ -41,7 +41,7 @@ class get_documents extends external_api {
     }
 
     private static function describe(\stdClass $course, bool $create): array {
-        $empty = ['status' => 'missing', 'error' => '', 'url' => '', 'shared' => false, 'files' => []];
+        $empty = ['status' => 'missing', 'error' => '', 'url' => '', 'intro' => '', 'shared' => false, 'files' => []];
         try {
             $cm = $create ? repository::ensure($course) : repository::find($course);
         } catch (\Throwable $e) {
@@ -56,6 +56,7 @@ class get_documents extends external_api {
             'status' => 'ok',
             'error' => '',
             'url' => (new \moodle_url('/mod/folder/view.php', ['id' => $cm->id]))->out(false),
+            'intro' => repository::get_intro($cm),
             'shared' => $shared,
             'files' => $shared ? array_map(fn($file) => [
                 'id' => (int) $file->get_id(),
@@ -73,6 +74,7 @@ class get_documents extends external_api {
             'status' => new external_value(PARAM_ALPHA, 'ok, missing or error'),
             'error' => new external_value(PARAM_RAW, 'What went wrong'),
             'url' => new external_value(PARAM_URL, 'Address of the folder'),
+            'intro' => new external_value(PARAM_RAW, 'Description of the folder, plain text'),
             'shared' => new external_value(PARAM_BOOL, 'Whether every participant can see the folder'),
             'files' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'File id'),

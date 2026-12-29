@@ -5,6 +5,26 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.18.1] - 2026-12-28
+
+### Corrigido
+- Os papéis Orientação, Operação, Comunicação, Documentação e Gestão não apareciam nos perfis do Moodle nem, para quem não administra, nas listas de participantes. O complemento os acrescenta aos papéis visíveis em perfis, uma única vez: se a administração do Moodle esconder algum depois, ele continua escondido
+- O perfil completo do Moodle passa a mostrar os papéis da pessoa no coletivo e em cada trilha. O complemento do Moodle passa para a versão 1.10.1
+
+## [1.18.0] - 2026-12-28
+
+### Adicionado
+- Laboratório > Documentação: formulários padronizados para pedir a criação de uma trilha e para submeter a trilha pronta, com perguntas próprias para aprendizagem, criação e pesquisa. Têm rascunho, envio, avaliação (aprovar, devolver para ajustes ou vetar) e histórico
+- Pedido aprovado: a trilha é criada no Moodle, oculta, na categoria do tipo e com quem pediu como guia. O projeto nasce sem página pública
+- Submissão aprovada: a trilha fica visível no Moodle e o projeto é publicado
+- Cada formulário a avaliar vira tarefa no quadro do coletivo, e cada trilha a montar, no quadro do projeto. As pessoas são avisadas de cada etapa
+- Se o Moodle não responder ou o envio estiver desligado, a etapa fica pendente e é retomada na sincronização
+- A descrição da pasta de documentos aparece no projeto e pode ser mudada nele ou na trilha. Guias e o papel Documentação podem mudá-la. Se os dois lados mudarem, vale o Moodle
+- Ligação para a Documentação na página "Projeto" de cada trilha no Moodle. O complemento do Moodle passa para a versão 1.10.0
+
+### Alterado
+- A descrição padrão da pasta passa a ser "Repositório de documentos do projeto.", também nas pastas que tinham a descrição anterior. As que foram personalizadas não mudam
+
 ## [1.17.0] - 2026-12-28
 
 ### Adicionado

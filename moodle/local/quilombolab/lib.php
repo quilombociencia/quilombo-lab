@@ -14,3 +14,10 @@ function local_quilombolab_extend_navigation_course(navigation_node $node, stdCl
 function local_quilombolab_extend_navigation_frontpage(navigation_node $node, stdClass $course, context_course $context) {
     local_quilombolab_extend_navigation_course($node, $course, $context);
 }
+
+/** Papéis do coletivo e das trilhas no perfil completo. */
+function local_quilombolab_myprofile_navigation(\core_user\output\myprofile\tree $tree, $user, $iscurrentuser, $course) {
+    if (empty($course) && !isguestuser($user)) {
+        \local_quilombolab\profile::add_to($tree, $user, (bool) $iscurrentuser);
+    }
+}

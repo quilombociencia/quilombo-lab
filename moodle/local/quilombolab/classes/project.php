@@ -71,6 +71,7 @@ class project {
     /** O modelo escapa os textos; endereços e cores são conferidos aqui. */
     private static function prepare(array $data): array {
         $data['url'] = self::clean_url($data['url'] ?? '');
+        $data['documentationurl'] = self::clean_url($data['documentationurl'] ?? '');
         $data['percent'] = empty($data['tasks']) ? 0 : (int) round($data['done'] / $data['tasks'] * 100);
         $data['hastasks'] = !empty($data['tasks']);
         foreach ($data['boards'] as &$board) {

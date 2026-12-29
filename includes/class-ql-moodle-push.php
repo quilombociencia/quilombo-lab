@@ -21,7 +21,8 @@ class QL_Moodle_Push {
     /** Funções que o serviço do Moodle precisa liberar para o envio */
     const REQUIRED_FUNCTIONS = [
         'core_user_create_users', 'core_user_update_users',
-        'enrol_manual_enrol_users', 'core_role_assign_roles', 'core_role_unassign_roles'
+        'enrol_manual_enrol_users', 'core_role_assign_roles', 'core_role_unassign_roles',
+        'local_quilombolab_set_documents_intro', 'local_quilombolab_create_course', 'core_course_update_courses'
     ];
     
     /** Função do complemento do Moodle (pasta moodle/ do plugin) que cria os papéis da lista */
@@ -74,6 +75,56 @@ class QL_Moodle_Push {
         
         $this->log($function, $params, 'enviado');
         return $response ?: true;
+    }
+    
+    /**
+     * Escrever agora, a pedido de alguém que espera a resposta
+     * @return array|true|WP_Error
+     */
+    private function send_now($function, $params, $description) {
+        if (!self::is_enabled()) {
+            return new WP_Error('moodle_push_disabled', __('O envio ao Moodle está desligado.', 'quilombo-lab'));
+        }
+        $response = $this->send($function, $params, $description);
+        return $response === false ? new WP_Error('moodle_refused', (string) array_pop($this->report)) : $response;
+    }
+    
+    // ------------------------------------------------------------------ Trilhas
+    
+    /**
+     * Mudar a descrição da pasta de documentos. $previous é a que a pessoa estava vendo: se mudou no Moodle, vale a de lá
+     * @return array|WP_Error changed e intro
+     */
+    public function set_documents_intro($course_id, $text, $previous) {
+        return $this->send_now('local_quilombolab_set_documents_intro', ['courseid' => (int) $course_id, 'text' => $text, 'previous' => $previous],
+            __('Mudar a descrição da pasta de documentos', 'quilombo-lab'));
+    }
+    
+    /**
+     * Criar a trilha de um pedido aprovado, oculta e com a pessoa como guia. Repetir com a mesma chave devolve a mesma trilha
+     * @return int|WP_Error
+     */
+    public function create_trail($key, $type, $name, $summary, $user_id) {
+        if (!self::is_enabled()) {
+            return new WP_Error('moodle_push_disabled', __('O envio ao Moodle está desligado.', 'quilombo-lab'));
+        }
+        $moodle_id = $this->get_moodle_user_id($user_id);
+        if (!$moodle_id) {
+            return new WP_Error('moodle_user_missing', __('Quem pediu ainda não está ligado a uma conta do Moodle.', 'quilombo-lab'));
+        }
+        $response = $this->send_now('local_quilombolab_create_course',
+            ['request' => $key, 'type' => $type, 'name' => $name, 'summary' => $summary, 'userid' => $moodle_id],
+            sprintf(__('Criar a trilha %s', 'quilombo-lab'), $name));
+        if (is_wp_error($response)) {
+            return $response;
+        }
+        return (int) ($response['courseid'] ?? 0) ?: new WP_Error('moodle_refused', __('O Moodle não informou a trilha criada.', 'quilombo-lab'));
+    }
+    
+    /** Deixar a trilha visível na Escola */
+    public function publish_trail($course_id, $name) {
+        return $this->send_now('core_course_update_courses', ['courses' => [['id' => (int) $course_id, 'visible' => 1]]],
+            sprintf(__('Publicar a trilha %s', 'quilombo-lab'), $name));
     }
     
     /**
