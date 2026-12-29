@@ -479,7 +479,7 @@ class QL_Calendar {
         wp_enqueue_script('ql-calendar-js', QL_PLUGIN_URL . 'assets/js/calendar.js', ['jquery'], QL_PLUGIN_VERSION, true);
         wp_enqueue_style('ql-calendar-css', QL_PLUGIN_URL . 'assets/css/calendar.css', [], QL_PLUGIN_VERSION);
         
-        // FullCalendar CDN
+        // FullCalendar: cópia do plugin ou endereço das configurações
         $cdn_settings = QL_Config::get_cdn_settings();
         wp_enqueue_script('fullcalendar', $cdn_settings['fullcalendar'], [], '6.1.8', true);
         

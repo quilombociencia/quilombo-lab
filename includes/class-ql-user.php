@@ -184,6 +184,9 @@ class QL_User {
                                <?php checked($preferences['notifications_enabled'] ?? true); ?> />
                         <?php _e('Receber notificações do Laboratório', 'quilombo-lab'); ?>
                     </label>
+                    <?php if (QL_Notifications::get_moodle_preferences_url()): ?>
+                    <p class="description"><a href="<?php echo esc_url(QL_Notifications::get_moodle_preferences_url()); ?>"><?php _e('Escolher no Moodle como receber cada tipo de aviso', 'quilombo-lab'); ?></a></p>
+                    <?php endif; ?>
                 </td>
             </tr>
             

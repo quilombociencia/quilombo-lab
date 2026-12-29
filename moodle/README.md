@@ -19,6 +19,11 @@ O que ele faz no Moodle:
 - confirma ao WordPress quais trilhas foram excluídas, para que os projetos delas sejam arquivados;
 - mostra em cada trilha a página "Projeto", só para consulta, com os dados pedidos ao WordPress na hora. O pedido leva o
   número da trilha e o da pessoa, assinados, e a resposta não fica guardada;
+- entrega como notificações do Moodle os avisos de tarefas, finanças e participação do WordPress. Cada pessoa escolhe como
+  receber cada tipo em Preferências > Preferências de notificação;
+- quando o envio de alterações está ligado no WordPress, cria em cada trilha a atividade Pasta "Documentação do projeto",
+  que é o repositório de documentos. O papel Documentação pode mudar os arquivos dessa pasta, e só dela. Os arquivos
+  aparecem na página do projeto no WordPress e são abertos por endereços assinados, válidos por poucos minutos;
 - com o bloco `blocks/quilombolab`, mostra "Minhas tarefas" no Painel. O servidor web precisa poder gravar também na
   pasta `blocks/` do Moodle. Quem já personalizou o próprio Painel acrescenta o bloco por lá;
 - a partir do Moodle 4.4, põe o campo "Tipo da trilha" no formulário da trilha. O tipo é a categoria: nada mais é

@@ -61,6 +61,17 @@ class QL_Scope {
         return array_values(array_unique(array_merge($assigned, QL_Responsibility_System::get_exercised($user_id, $project_id))));
     }
     
+    /** Quem exerce algum destes papéis no projeto, inclusive quem responde por ele até haver instância */
+    public static function get_people_with($roles, $project_id) {
+        global $wpdb;
+        $candidates = array_merge($wpdb->get_col($wpdb->prepare(
+            "SELECT user_id FROM {$wpdb->prefix}ql_project_members WHERE project_id = %d
+             UNION SELECT user_id FROM {$wpdb->prefix}ql_user_organizational_roles WHERE is_active = 1", $project_id
+        )), array_keys(QL_Responsibility_System::get_initial_people($project_id)));
+        return array_values(array_filter(array_unique(array_map('intval', $candidates)), fn($user_id) =>
+            !QL_User_Sync::is_inactive($user_id) && array_intersect(self::get_roles($user_id, $project_id), $roles)));
+    }
+    
     private static function is_member($user_id, $project_id) {
         global $wpdb;
         return (bool) $wpdb->get_var($wpdb->prepare(

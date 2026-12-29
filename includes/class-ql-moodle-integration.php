@@ -3035,6 +3035,24 @@ class QL_Moodle_Integration {
     }
 
     /**
+     * Pasta de documentos de cada trilha e os arquivos dela
+     * @param bool $create criar as pastas que faltam
+     * @return array courseid, status (ok, missing ou error), error, url, shared e files de cada trilha
+     */
+    public function get_documents($course_ids, $create) {
+        return (array) $this->call_moodle_api('local_quilombolab_get_documents', ['courseids' => array_values($course_ids), 'create' => (int) $create]);
+    }
+
+    /**
+     * Entregar avisos como notificações do Moodle
+     * @param array $messages id, userid (do Moodle), type, subject, text e url
+     * @return array id e status de cada um
+     */
+    public function send_notifications($messages) {
+        return $this->call_moodle_api('local_quilombolab_send_notifications', ['messages' => $messages]);
+    }
+
+    /**
      * Chamar API do Moodle
      */
     private function call_moodle_api($function, $params = []) {

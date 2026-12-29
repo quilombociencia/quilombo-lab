@@ -543,7 +543,7 @@ class QL_Moodle_Push {
         ?>
         <div class="ql-moodle-push">
             <h2><?php _e('Envio de alterações ao Moodle', 'quilombo-lab'); ?></h2>
-            <p><?php _e('O que muda no Moodle sempre vem para o WordPress. Com o envio ligado, usuários, inscrições e papéis alterados no WordPress também vão para o Moodle. Se os dois lados mudarem, vale o Moodle.', 'quilombo-lab'); ?></p>
+            <p><?php _e('O que muda no Moodle sempre vem para o WordPress. Com o envio ligado, usuários, inscrições e papéis alterados no WordPress também vão para o Moodle, e cada trilha recebe a pasta de documentos do projeto. Se os dois lados mudarem, vale o Moodle.', 'quilombo-lab'); ?></p>
             
             <?php if (($_GET['ql_push'] ?? '') === 'saved'): ?>
                 <div class="notice notice-success"><p><?php _e('Configurações salvas.', 'quilombo-lab'); ?></p></div>

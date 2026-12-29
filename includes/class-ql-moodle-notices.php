@@ -190,7 +190,11 @@ class QL_Moodle_Notices {
         if ($activities === null) {
             return false;
         }
-        $errors = array_merge($errors, $activities);
+        $documents = $courses ? QL_Documents::get_instance()->sync(array_keys($courses), 60) : [];
+        if ($documents === null) {
+            return false;
+        }
+        $errors = array_merge($errors, $activities, $documents);
         update_option(self::LAST_OPTION, ['time' => time(), 'courses' => $all, 'errors' => $errors], false);
         return true;
     }

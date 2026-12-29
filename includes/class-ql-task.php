@@ -255,9 +255,7 @@ class QL_Task {
         $task = $wpdb->get_row($wpdb->prepare(
             "SELECT t.*, 
                     u1.display_name as creator_name,
-                    u1.user_email as creator_email,
                     u2.display_name as assigned_user_name,
-                    u2.user_email as assigned_user_email,
                     c.name as column_name,
                     c.color as column_color,
                     b.name as board_name,
@@ -323,7 +321,7 @@ class QL_Task {
         global $wpdb;
         
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT a.*, u.display_name as user_name, u.user_email
+            "SELECT a.*, u.display_name as user_name
              FROM {$wpdb->prefix}ql_task_activities a
              LEFT JOIN {$wpdb->users} u ON a.user_id = u.ID
              WHERE a.task_id = %d

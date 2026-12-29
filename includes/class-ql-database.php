@@ -320,6 +320,22 @@ class QL_Database {
                 PRIMARY KEY  (task_id,user_id),
                 KEY user_id (user_id)",
             
+            // Fila e registro dos avisos. Datas em UTC. status: pending, sent, skipped ou failed
+            'ql_notifications' => "id bigint(20) NOT NULL AUTO_INCREMENT,
+                type varchar(20) NOT NULL,
+                event_key varchar(120) NOT NULL,
+                user_id bigint(20) NOT NULL,
+                subject varchar(255) NOT NULL,
+                message text NOT NULL,
+                url varchar(500) NOT NULL DEFAULT '',
+                status varchar(20) NOT NULL DEFAULT 'pending',
+                channel varchar(20) NULL,
+                created_at datetime NOT NULL,
+                sent_at datetime NULL,
+                PRIMARY KEY  (id),
+                UNIQUE KEY event_user (event_key,user_id),
+                KEY status (status,created_at)",
+            
             'ql_project_templates' => "id bigint(20) NOT NULL AUTO_INCREMENT,
                 name varchar(255) NOT NULL,
                 description text,

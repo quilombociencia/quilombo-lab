@@ -1,0 +1,51 @@
+/* Documentos do projeto, na página pública e no painel */
+.ql-documentos {
+    margin: 30px 0;
+}
+
+.ql-documentos ul {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+}
+
+.ql-documentos li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 0;
+    padding: 8px 0;
+    border-bottom: 1px solid #dcdcde;
+}
+
+.ql-documentos li a {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ql-documentos small {
+    color: #50575e;
+    white-space: nowrap;
+}
+
+.ql-documentos summary {
+    padding: 6px 0;
+    font-weight: 600;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.ql-documentos details ul {
+    padding-left: 18px;
+}
+
+.wrap .ql-documentos {
+    max-width: 860px;
+    padding: 4px 20px 12px;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    box-sizing: border-box;
+}

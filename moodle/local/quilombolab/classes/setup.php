@@ -38,6 +38,8 @@ class setup {
         'local_quilombolab_get_course_creators',
         'local_quilombolab_get_activities',
         'local_quilombolab_get_deleted_courses',
+        'local_quilombolab_send_notifications',
+        'local_quilombolab_get_documents',
     ];
 
     /** Categorias que definem o tipo da trilha e do projeto: chave => [nome, descrição]. */
