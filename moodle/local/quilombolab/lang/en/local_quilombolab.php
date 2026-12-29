@@ -3,14 +3,17 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['activity'] = 'course activity';
 $string['balance'] = 'Balance';
+$string['collectiveroles'] = 'In the collective';
+$string['courseroles'] = 'In courses';
 $string['coursetype'] = 'Course type';
 $string['coursetype_help'] = 'Sets the course category and the board of its project in the Lab.
 
 When you save, the course goes to the category of the chosen type. If the category in the field below is already of that type, such as a subcategory, it is kept.';
 $string['coursetype_required'] = 'Choose the course type.';
 $string['document_expired'] = 'This address is no longer valid, or the document has left the folder. Open the document again from the project page in the Laboratory.';
+$string['documentation'] = 'Propose or submit a course';
 $string['documents'] = 'Project documentation';
-$string['documents_intro'] = '<p>Document repository of the project. The files in this folder appear on the project page in the Laboratory: if the project is public, anyone can open them. If this folder is hidden or has restricted access, they no longer appear there.</p>';
+$string['documents_intro'] = '<p>Document repository of the project.</p>';
 $string['due'] = 'due {$a}';
 $string['expenses'] = 'Spent';
 $string['finance'] = 'Finances';
@@ -31,6 +34,7 @@ $string['openboard'] = 'Open the board';
 $string['openfinance'] = 'See entries';
 $string['openlab'] = 'Open in the Laboratory';
 $string['openproject'] = 'Open the project page';
+$string['organizationalroles'] = 'Organizational roles';
 $string['people'] = 'participants: {$a}';
 $string['planned'] = 'Planned entries, not settled yet: {$a}';
 $string['pluginname'] = 'Quilombo Lab';

@@ -93,6 +93,58 @@ class repository {
         return $cm->get_course()->visible && $cm->visible && !$cm->availability && $section->visible && !$section->availability;
     }
 
+    /** Descrição da pasta, em texto simples. */
+    public static function get_intro(\cm_info $cm): string {
+        global $DB;
+        $folder = $DB->get_record('folder', ['id' => $cm->instance], 'intro, introformat', MUST_EXIST);
+        $html = format_text($folder->intro, $folder->introformat, ['context' => context_module::instance($cm->id), 'filter' => false]);
+        // A conversão do Moodle põe títulos e negritos em maiúsculas.
+        $html = preg_replace(['#<(/?)h[1-6]\b[^>]*>#i', '#</?(strong|b)\b[^>]*>#i'], ['<$1p>', ''], $html);
+        return self::clean_text(html_to_text($html, 0, false));
+    }
+
+    public static function clean_text(string $text): string {
+        $text = preg_replace('/[^\S\n]+/u', ' ', str_replace(["\r\n", "\r"], "\n", $text));
+        return trim(preg_replace('/ ?\n ?/', "\n", preg_replace('/\n{3,}/', "\n\n", $text)));
+    }
+
+    /** Trocar a descrição. A formatação que ela tinha no Moodle dá lugar ao texto simples. */
+    public static function set_intro(\stdClass $course, \cm_info $cm, string $text): void {
+        global $DB;
+        $text = self::clean_text($text);
+        $paragraphs = $text === '' ? [] : explode("\n\n", $text);
+        $DB->update_record('folder', (object) [
+            'id' => $cm->instance,
+            'intro' => implode('', array_map(fn($paragraph) => '<p>' . str_replace("\n", '<br>', s($paragraph)) . '</p>', $paragraphs)),
+            'introformat' => FORMAT_HTML,
+            'timemodified' => time(),
+        ]);
+        \core\event\course_module_updated::create_from_cm($cm, context_module::instance($cm->id))->trigger();
+        rebuild_course_cache($course->id, true);
+    }
+
+    /** Até a versão 1.9.0, a descrição padrão era longa. Quem já a mudou fica com a sua. */
+    public static function replace_old_intro(): void {
+        global $DB;
+        $old = [
+            'Repositório de documentos do projeto.' => 'Repositório de documentos do projeto. Os arquivos desta pasta aparecem na página do projeto no Laboratório: se o projeto é público, qualquer pessoa pode abri-los. Se esta pasta for ocultada ou tiver restrição de acesso, eles deixam de aparecer lá.',
+            'Document repository of the project.' => 'Document repository of the project. The files in this folder appear on the project page in the Laboratory: if the project is public, anyone can open them. If this folder is hidden or has restricted access, they no longer appear there.',
+        ];
+        $folders = $DB->get_records_sql(
+            "SELECT cm.id, cm.course, f.id AS folderid, f.intro
+               FROM {course_modules} cm
+               JOIN {modules} m ON m.id = cm.module AND m.name = 'folder'
+               JOIN {folder} f ON f.id = cm.instance"
+        );
+        foreach ($folders as $folder) {
+            $new = array_search(trim(strip_tags($folder->intro)), $old, true);
+            if ($new !== false) {
+                $DB->set_field('folder', 'intro', "<p>$new</p>", ['id' => $folder->folderid]);
+                rebuild_course_cache($folder->course, true);
+            }
+        }
+    }
+
     /** @return \stored_file[] */
     public static function get_files(\cm_info $cm): array {
         return array_values(get_file_storage()->get_area_files(

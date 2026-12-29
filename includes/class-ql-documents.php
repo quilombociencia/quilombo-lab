@@ -15,8 +15,12 @@ class QL_Documents {
     const META = 'moodle_documents';
     const QUERY = 'ql_documento';
     const ERRORS_OPTION = 'ql_documents_errors';
+    const INTRO_ACTION = 'ql_documents_intro';
+    /** Papéis que cuidam da pasta, no Moodle e aqui */
+    const KEEPERS = ['guia', 'documentacao'];
     const LINK_LIFE = 300;
     const BATCH = 20;
+    const INTRO_LENGTH = 1000;
     
     private static $instance = null;
     
@@ -30,6 +34,7 @@ class QL_Documents {
     private function __construct() {
         add_action('ql_moodle_groups_sync', [$this, 'sync'], 14);
         add_action('template_redirect', [$this, 'open'], 1);
+        add_action('admin_post_' . self::INTRO_ACTION, [$this, 'save_intro']);
     }
     
     // -------------------------------------------------------------- Sincronização
@@ -79,7 +84,6 @@ class QL_Documents {
     
     /** @return string problema, ou vazio */
     private function save($project, $folder) {
-        global $wpdb;
         if ($folder['status'] === 'error') {
             // A lista anterior continua valendo: o Moodle confere cada arquivo ao abrir
             return sprintf(__('Documentos de %1$s: %2$s', 'quilombo-lab'), $project->name, $folder['error']);
@@ -93,23 +97,29 @@ class QL_Documents {
                 'modified' => (int) $file['modified']
             ];
         }
-        $value = wp_json_encode(['url' => esc_url_raw($folder['url']), 'shared' => !empty($folder['shared']), 'files' => $files]);
-        $wpdb->query($wpdb->prepare(
-            "INSERT INTO {$wpdb->prefix}ql_project_meta (project_id, meta_key, meta_value) VALUES (%d, %s, %s) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value)",
-            $project->id, self::META, $value
-        ));
+        self::store($project->id, [
+            'url' => esc_url_raw($folder['url']), 'intro' => (string) ($folder['intro'] ?? ''), 'shared' => !empty($folder['shared']), 'files' => $files
+        ]);
         return $folder['status'] === 'missing'
             ? sprintf(__('A trilha de %s ainda não tem a pasta de documentos: ela é criada quando o envio ao Moodle está ligado', 'quilombo-lab'), $project->name) : '';
     }
     
-    /** @return array url (vazia sem pasta), shared e files: número => path, name, size e modified */
+    private static function store($project_id, $folder) {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$wpdb->prefix}ql_project_meta (project_id, meta_key, meta_value) VALUES (%d, %s, %s) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value)",
+            $project_id, self::META, wp_json_encode($folder)
+        ));
+    }
+    
+    /** @return array url (vazia sem pasta), intro (descrição, em texto simples), shared e files: número => path, name, size e modified */
     public static function get($project_id) {
         global $wpdb;
         $value = $wpdb->get_var($wpdb->prepare(
             "SELECT m.meta_value FROM {$wpdb->prefix}ql_project_meta m JOIN {$wpdb->prefix}ql_projects p ON p.id = m.project_id
              WHERE m.project_id = %d AND m.meta_key = %s AND " . QL_Deleted_Courses::sql_exists('p.'), $project_id, self::META
         ));
-        return (json_decode((string) $value, true) ?: []) + ['url' => '', 'shared' => false, 'files' => []];
+        return (json_decode((string) $value, true) ?: []) + ['url' => '', 'intro' => '', 'shared' => false, 'files' => []];
     }
     
     // --------------------------------------------------------------------- Acesso
@@ -157,6 +167,88 @@ class QL_Documents {
         ]) : '';
     }
     
+    // ------------------------------------------------------------------ Descrição
+    
+    /** A mesma regra do Moodle: guias da trilha e o papel Documentação, além da administração */
+    public static function can_edit_intro($project_id) {
+        $user_id = get_current_user_id();
+        return $user_id && !QL_User_Sync::is_inactive($user_id)
+            && (current_user_can('manage_options') || array_intersect(QL_Scope::get_roles($user_id, $project_id), self::KEEPERS));
+    }
+    
+    /**
+     * A descrição é a da pasta no Moodle: grava-se lá primeiro, e aqui o que ele respondeu
+     * @return string|WP_Error mensagem para a pessoa
+     */
+    public function update_intro($project_id, $text, $previous) {
+        global $wpdb;
+        $course_id = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT moodle_course_id FROM {$wpdb->prefix}ql_projects WHERE id = %d AND " . QL_Deleted_Courses::sql_exists(), $project_id
+        ));
+        $folder = self::get($project_id);
+        if (!$course_id || !$folder['url'] || !self::can_edit_intro($project_id)) {
+            return new WP_Error('forbidden', __('Você não pode mudar a descrição desta pasta.', 'quilombo-lab'));
+        }
+        $text = sanitize_textarea_field($text);
+        if (mb_strlen($text) > self::INTRO_LENGTH) {
+            return new WP_Error('too_long', sprintf(__('A descrição pode ter até %d caracteres.', 'quilombo-lab'), self::INTRO_LENGTH));
+        }
+        $answer = QL_Moodle_Push::get_instance()->set_documents_intro($course_id, $text, $previous);
+        if (is_wp_error($answer)) {
+            return new WP_Error($answer->get_error_code(), sprintf(__('A descrição não mudou. %s', 'quilombo-lab'), $answer->get_error_message()));
+        }
+        self::store($project_id, ['intro' => (string) $answer['intro']] + $folder);
+        return $answer['changed'] ? __('Descrição atualizada aqui e na trilha.', 'quilombo-lab')
+            : new WP_Error('changed_in_moodle', __('A descrição foi mudada na trilha enquanto você escrevia. A da trilha está abaixo: confira e salve de novo, se quiser.', 'quilombo-lab'));
+    }
+    
+    public function save_intro() {
+        $project_id = (int) ($_POST['project_id'] ?? 0);
+        check_admin_referer(self::INTRO_ACTION . $project_id);
+        $text = (string) wp_unslash($_POST['intro'] ?? '');
+        $result = $this->update_intro($project_id, $text, (string) wp_unslash($_POST['previous'] ?? ''));
+        set_transient(self::INTRO_ACTION . get_current_user_id(), is_wp_error($result)
+            ? ['project' => $project_id, 'type' => 'error', 'text' => $result->get_error_message(), 'draft' => $text]
+            : ['project' => $project_id, 'type' => 'success', 'text' => $result], 5 * MINUTE_IN_SECONDS);
+        wp_safe_redirect((wp_get_referer() ?: home_url('/')) . '#ql-documentos');
+        exit;
+    }
+    
+    private static function render_intro($project_id, $folder) {
+        $key = self::INTRO_ACTION . get_current_user_id();
+        $message = get_current_user_id() ? get_transient($key) : false;
+        $message = $message && $message['project'] === (int) $project_id ? $message : [];
+        if ($message) {
+            delete_transient($key);
+            printf('<p class="ql-documentos-aviso ql-documentos-%s" role="%s">%s</p>', esc_attr($message['type']), $message['type'] === 'error' ? 'alert' : 'status', esc_html($message['text']));
+        }
+        if ($folder['intro'] !== '') {
+            echo '<div class="ql-documentos-descricao">' . wpautop(esc_html($folder['intro'])) . '</div>';
+        }
+        if (!$folder['url'] || !self::can_edit_intro($project_id)) {
+            return;
+        }
+        ?>
+        <details class="ql-documentos-editar" <?php echo isset($message['draft']) ? 'open' : ''; ?>>
+            <summary><?php _e('Editar a descrição', 'quilombo-lab'); ?></summary>
+            <?php if (!QL_Moodle_Push::is_enabled()): ?>
+            <p><?php _e('O envio ao Moodle está desligado. Por enquanto, mude a descrição na própria pasta, na trilha: ela aparece aqui.', 'quilombo-lab'); ?></p>
+            <?php else: ?>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="<?php echo esc_attr(self::INTRO_ACTION); ?>">
+                <input type="hidden" name="project_id" value="<?php echo (int) $project_id; ?>">
+                <input type="hidden" name="_wpnonce" value="<?php echo esc_attr(wp_create_nonce(self::INTRO_ACTION . (int) $project_id)); ?>">
+                <?php wp_referer_field(); ?>
+                <textarea name="previous" hidden aria-hidden="true"><?php echo "\n" . esc_textarea($folder['intro']); ?></textarea>
+                <label><?php _e('Descrição, também na pasta da trilha', 'quilombo-lab'); ?>
+                    <textarea name="intro" rows="3" maxlength="<?php echo (int) self::INTRO_LENGTH; ?>"><?php echo "\n" . esc_textarea($message['draft'] ?? $folder['intro']); ?></textarea></label>
+                <p><button class="button wp-element-button"><?php _e('Salvar', 'quilombo-lab'); ?></button></p>
+            </form>
+            <?php endif; ?>
+        </details>
+        <?php
+    }
+    
     // ---------------------------------------------------------------------- Telas
     
     /** Documentos do projeto, na página pública e no painel */
@@ -182,6 +274,7 @@ class QL_Documents {
         ?>
         <section class="ql-documentos" id="ql-documentos">
             <h3><?php _e('Documentos', 'quilombo-lab'); ?></h3>
+            <?php self::render_intro($project_id, $folder); ?>
             <?php foreach ($by_path as $path => $files):
                 uasort($files, fn($a, $b) => strnatcasecmp($a['name'], $b['name']));
                 $list = function() use ($files, $project_id) { ?>
@@ -221,7 +314,7 @@ class QL_Documents {
         ?>
         <div id="ql-documents-status">
             <h3><?php _e('Documentos dos projetos', 'quilombo-lab'); ?></h3>
-            <p><?php _e('Cada trilha tem uma atividade Pasta com os documentos do projeto. Os arquivos aparecem na página do projeto: se ele é público, qualquer pessoa pode abri-los. Guias e o papel Documentação mudam os arquivos pelo Moodle.', 'quilombo-lab'); ?></p>
+            <p><?php _e('Cada trilha tem uma atividade Pasta com os documentos do projeto. Os arquivos aparecem na página do projeto: se ele é público, qualquer pessoa pode abri-los. Uma pasta oculta ou com restrição de acesso na trilha não aparece. Guias e o papel Documentação mudam os arquivos pelo Moodle, e a descrição da pasta, pelo Moodle ou na página do projeto.', 'quilombo-lab'); ?></p>
             <?php foreach ($errors as $error): ?>
                 <p>⚠️ <?php echo esc_html($error); ?></p>
             <?php endforeach; ?>

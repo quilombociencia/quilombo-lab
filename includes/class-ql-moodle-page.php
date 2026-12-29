@@ -150,6 +150,7 @@ class QL_Moodle_Page {
             'name' => $project->name,
             'url' => $published ? QL_Public::get_project_url($project->id, $project->slug) : '',
             'linked' => $user_id > 0,
+            'documentationurl' => $user_id > 0 ? QL_Documentation::get_url() : '',
             'tasks' => $tasks,
             'done' => $done,
             'boards' => $boards,

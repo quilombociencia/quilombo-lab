@@ -60,6 +60,15 @@ class QL_Admin {
             [$this, 'projects_page']
         );
         
+        add_submenu_page(
+            'quilombo-lab',
+            __('Documentação', 'quilombo-lab'),
+            __('📄 Documentação', 'quilombo-lab'),
+            'read',
+            QL_Documentation::PAGE,
+            [QL_Documentation::get_instance(), 'render_page']
+        );
+        
         // Menu Organização - NOVO MENU PRINCIPAL
         add_menu_page(
             __('Organização', 'quilombo-lab'),
@@ -1447,6 +1456,7 @@ class QL_Admin {
                 </div>
             <?php endif; ?>
             <?php echo QL_Documents::render_section($project->id); ?>
+            <?php QL_Documentation::render_project_links($project->id); ?>
         </div>
         
         <style>

@@ -40,6 +40,9 @@ class setup {
         'local_quilombolab_get_deleted_courses',
         'local_quilombolab_send_notifications',
         'local_quilombolab_get_documents',
+        'local_quilombolab_set_documents_intro',
+        'local_quilombolab_create_course',
+        'core_course_update_courses',
     ];
 
     /** Categorias que definem o tipo da trilha e do projeto: chave => [nome, descrição]. */
@@ -137,6 +140,7 @@ class setup {
         self::enable_webservices();
         self::add_functions(self::get_own_service());
         self::ensure_categories();
+        profile::show_roles();
     }
 
     /**
@@ -147,6 +151,7 @@ class setup {
         global $CFG, $DB;
 
         self::enable_webservices();
+        profile::show_roles();
 
         $current = $token === '' ? false : $DB->get_record('external_tokens', ['token' => $token, 'tokentype' => EXTERNAL_TOKEN_PERMANENT]);
         $expired = $current && $current->validuntil && $current->validuntil < time();

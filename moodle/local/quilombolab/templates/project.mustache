@@ -5,7 +5,7 @@
 
     Example context (json):
     {
-        "name": "Horta", "url": "https://example.org/projeto/horta/", "linked": true,
+        "name": "Horta", "url": "https://example.org/projeto/horta/", "linked": true, "documentationurl": "",
         "hastasks": true, "tasks": 2, "done": 1, "percent": 50,
         "boards": [{"name": "Trilha de Aprendizagem", "url": "", "columns": [{"name": "Estudando", "color": "#f39c12", "count": 1, "more": 0,
             "tasks": [{"title": "Ler o texto", "done": false, "due": "10/01/2027", "late": false, "assignee": "Ana", "mine": true, "progress": "", "url": ""}]}]}],
@@ -18,6 +18,7 @@
     <p>
         <strong>{{name}}</strong>
         {{#url}}· <a href="{{url}}" target="_blank" rel="noopener">{{#str}}openproject, local_quilombolab{{/str}}</a>{{/url}}
+        {{#documentationurl}}· <a href="{{documentationurl}}" target="_blank" rel="noopener">{{#str}}documentation, local_quilombolab{{/str}}</a>{{/documentationurl}}
     </p>
     {{^linked}}<p class="text-muted">{{#str}}notlinked, local_quilombolab{{/str}}</p>{{/linked}}
     {{#hastasks}}
