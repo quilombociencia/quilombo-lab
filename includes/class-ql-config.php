@@ -204,9 +204,21 @@ class QL_Config {
      */
     public static function get_cdn_settings() {
         return [
-            'fullcalendar' => self::get('advanced', 'fullcalendar_cdn', 'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js'),
-            'fontawesome' => self::get('advanced', 'fontawesome_cdn', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css')
+            'fullcalendar' => self::external_library_url(self::get('advanced', 'fullcalendar_cdn', '')) ?: QL_PLUGIN_URL . 'assets/vendor/fullcalendar/index.global.min.js',
+            'fontawesome' => self::external_library_url(self::get('advanced', 'fontawesome_cdn', '')) ?: QL_PLUGIN_URL . 'assets/vendor/fontawesome/css/all.min.css'
         ];
+    }
+    
+    /**
+     * Endereço externo escolhido para uma biblioteca, ou vazio para usar a cópia do plugin.
+     * Os padrões antigos podem estar salvos nas configurações sem ninguém ter escolhido, então contam como vazio
+     */
+    public static function external_library_url($url) {
+        $old_defaults = [
+            'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js',
+            'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css'
+        ];
+        return in_array($url, $old_defaults, true) ? '' : (string) $url;
     }
     
     /**

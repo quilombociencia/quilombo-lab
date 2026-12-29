@@ -429,7 +429,7 @@ class QL_Governance_Modes {
                 'source' => 'assembly_' . $assembly_id,
                 'target' => 'instance_' . $instance->id,
                 'weight' => 1,
-                'color' => '#bdc3c7'
+                'color' => '#7f8c8d'
             ];
         }
         
@@ -581,8 +581,10 @@ class QL_Governance_Modes {
             $nodes[] = $node;
         }
         
-        // Adicionar pessoas
+        // Adicionar pessoas, ligadas às instâncias de que participam
         foreach ($members as $member) {
+            $user_instances = $this->get_user_instances($member->user_id);
+            
             $node = [
                 'id' => 'person_' . $member->user_id,
                 'label' => $member->display_name,
@@ -590,14 +592,23 @@ class QL_Governance_Modes {
                 'size' => 6,
                 'color' => '#95a5a6', // Cinza para inativo
                 'metadata' => [
-                    'instances' => $this->get_user_instances($member->user_id)
+                    'instances' => $user_instances
                 ]
             ];
             $nodes[] = $node;
+            
+            foreach ($user_instances as $instance) {
+                $edge_id = 'edge_person_' . $member->user_id . '_' . $instance->id;
+                $edges[$edge_id] = [
+                    'id' => $edge_id,
+                    'source' => 'person_' . $member->user_id,
+                    'target' => 'instance_' . $instance->id,
+                    'weight' => 0.5,
+                    'color' => '#7f8c8d'
+                ];
+            }
         }
-        
-        // Conexões mínimas apenas para manter coesão visual
-        $edges = $this->generate_minimal_edges($instances, $members);
+        $edges = array_values($edges);
         
         return [
             'nodes' => $nodes,
@@ -782,23 +793,36 @@ class QL_Governance_Modes {
         return $edges;
     }
     
-    private function generate_minimal_edges($instances, $members) {
-        // Gerar conexões mínimas para manter coesão visual
-        $edges = [];
+    /**
+     * Vínculos registrados entre instâncias: a que contém (source) e a que faz parte dela (target)
+     */
+    public function get_parent_links() {
+        global $wpdb;
         
-        for ($i = 0; $i < min(count($instances), 5); $i++) {
-            for ($j = $i + 1; $j < min(count($instances), 5); $j++) {
-                $edges[] = [
-                    'id' => 'edge_' . $instances[$i]->id . '_' . $instances[$j]->id,
-                    'source' => 'instance_' . $instances[$i]->id,
-                    'target' => 'instance_' . $instances[$j]->id,
-                    'weight' => 0.5,
-                    'color' => '#ecf0f1'
-                ];
-            }
-        }
+        return $wpdb->get_results("
+            SELECT parent_instance_id AS source, id AS target
+            FROM {$wpdb->prefix}ql_instances
+            WHERE parent_instance_id IS NOT NULL AND parent_instance_id <> 0
+            UNION
+            SELECT parent_instance_id AS source, child_instance_id AS target
+            FROM {$wpdb->prefix}ql_instance_relationships
+        ");
+    }
+    
+    /**
+     * Pares de instâncias com pessoas em comum
+     */
+    public function get_shared_member_links() {
+        global $wpdb;
         
-        return $edges;
+        return $wpdb->get_results("
+            SELECT a.instance_id AS source, b.instance_id AS target, COUNT(DISTINCT a.user_id) AS people
+            FROM {$wpdb->prefix}ql_instance_members a
+            JOIN {$wpdb->prefix}ql_instance_members b ON a.user_id = b.user_id AND a.instance_id < b.instance_id
+            JOIN {$wpdb->users} u ON u.ID = a.user_id
+            WHERE a.status = 'active' AND b.status = 'active'
+            GROUP BY a.instance_id, b.instance_id
+        ");
     }
     
     private function user_can_change_governance_mode($user_id, $coletivo_id) {

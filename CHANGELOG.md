@@ -5,6 +5,155 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-28
+
+### Adicionado
+- Repositório de documentos: cada trilha do Moodle recebe a atividade Pasta "Documentação do projeto". É criada nas trilhas que já existem e nas novas, com o envio ao Moodle ligado, e criada de novo se for excluída
+- Os documentos aparecem na página pública do projeto e, no painel, na página de quadros do projeto, organizados pelas subpastas. Mudanças na pasta chegam na hora
+- O papel Documentação pode mudar os arquivos dessa pasta, e só dela
+- O complemento do Moodle passa para a versão 1.9.0
+
+### Segurança
+- Só abre os documentos quem pode ver o projeto. O endereço do arquivo no Moodle é assinado e vale por 5 minutos, e o token da integração não é exposto
+- Pasta oculta ou com restrição de acesso no Moodle não aparece no Laboratório
+
+## [1.16.0] - 2026-12-28
+
+### Adicionado
+- Avisos do Laboratório entregues como notificações do Moodle, em três tipos: tarefas, finanças e participação. Cada pessoa escolhe no Moodle como receber cada tipo. Quem não tem conta ligada ao Moodle recebe por e-mail
+- Tarefas: aviso ao receber uma tarefa e quando o prazo termina hoje ou amanhã. As atividades que vêm do Moodle ficam de fora, porque ele já avisa delas
+- Finanças: comprovante que falta, lançamento a conferir e efetivar, e cada etapa das contestações de lançamentos
+- Participação: consultas, contestações e assembleias, com lembrete na véspera e resultado
+- Situação da entrega e aviso de teste na página do Moodle. O complemento do Moodle passa para a versão 1.8.0
+- Página pública de cada consulta e contestação, com situação, votos e formulários. Só quem participa vê nomes e comentários dos votos
+
+### Alterado
+- Participação refeita no painel, com abas de consultas e contestações, formulários de criação e uma tela para cada item. Funciona sem JavaScript e sem o Ninja Forms
+- A consulta fica aberta até o prazo e só encerra antes se todas as pessoas apoiarem. Sem quórum, encerra sem decisão. Um bloqueio impede a aprovação. Preocupações e bloqueios precisam de explicação
+- Contestação sem resposta no prazo vai à votação. Resposta sem análise no prazo vale como aceita
+- Consultas e contestações públicas não mostram os recursos do WP Involve, exceto o aviso de cookies
+
+### Corrigido
+- Os botões de criar consulta, votar e criar contestação não funcionavam
+- Os votos na página pública nunca seriam contados
+- A página mostrava um trecho de código e um aviso falso de que as contestações estavam desligadas
+- Quem respondia pela ação contestada nunca era identificado, e nenhuma contestação chegava à votação
+- Quem estava em duas instâncias consultadas contava duas vezes no quórum
+- "Habilitar Notificações" e "Receber notificações do Laboratório" não tinham efeito
+
+### Segurança
+- Consultas e contestações de projetos fechados não são publicadas no blog e só aparecem para quem participa
+
+## [1.15.20] - 2026-12-28
+
+### Corrigido
+- Contadores da página de instâncias: agora incluem as instâncias que fazem parte de outras e os círculos completos, que antes ficavam de fora
+- "Coletivo" e "Círculos na trilha do coletivo" davam sempre zero. Agora usam o projeto marcado como coletivo
+- Grafo da página de instâncias: o coletivo aparece quando há círculo completo ou ativo na trilha dele, com a cor da legenda e o nome inteiro dentro do desenho
+- O Modo Descentralizado mostrado na página exige também o círculo na trilha do coletivo, como a lista de requisitos já dizia
+
+## [1.15.19] - 2026-12-28
+
+### Corrigido
+- O grafo "Visualização Organizacional" supunha ligações. No modo Descentralizado, agora só mostra os vínculos registrados entre instâncias. No modo Assembleia, só liga as instâncias a uma assembleia ativa e não inventa uma quando não há
+- Esse grafo não mostrava as instâncias que fazem parte de outras
+
+## [1.15.18] - 2026-12-28
+
+### Corrigido
+- No modo Inativo, os grafos de governança mostravam ligações sem significado. Agora mostram vínculos reais: cada pessoa ligada às instâncias de que participa e, no grafo só de instâncias, as que têm pessoas em comum
+- No modo Assembleia, um erro de JavaScript impedia o ajuste do zoom do grafo
+
+## [1.15.17] - 2026-12-28
+
+### Corrigido
+- As ligações do grafo de governança não eram desenhadas. Agora aparecem, em cinza visível no fundo branco e com espessura conforme o peso
+
+## [1.15.16] - 2026-12-28
+
+### Alterado
+- A biblioteca do grafo de governança (vis-network 9.1.6) vem de uma cópia no próprio plugin, em `assets/vendor/vis-network`, e não mais do unpkg
+
+## [1.15.15] - 2026-12-28
+
+### Alterado
+- A biblioteca do calendário (FullCalendar 6.1.8) vem de uma cópia no próprio plugin, em `assets/vendor/fullcalendar`, e não mais do jsDelivr. Quem tinha outro endereço nas configurações avançadas continua com ele
+
+## [1.15.14] - 2026-12-28
+
+### Alterado
+- A biblioteca dos mapas (Leaflet 1.9.4 e Leaflet.draw 1.0.4) vem de uma cópia no próprio plugin, em `assets/vendor`, e não mais do unpkg. As imagens dos mapas e a busca de endereços continuam no OpenStreetMap
+
+## [1.15.13] - 2026-12-28
+
+### Alterado
+- Os ícones das páginas públicas (Font Awesome 6.0.0) vêm de uma cópia no próprio plugin, em `assets/vendor/fontawesome`, e não mais do cdnjs. Quem tinha outro endereço nas configurações avançadas continua com ele
+
+## [1.15.12] - 2026-12-28
+
+### Corrigido
+- O aviso de cookies do WP Involve volta às páginas do Laboratório. Reações, compartilhamento, áudio e registro de visitas continuam fora
+
+## [1.15.11] - 2026-12-28
+
+### Alterado
+- O WP Involve não atua mais nas páginas do Laboratório (projetos, quadros e páginas com conteúdo do plugin): saem reações, compartilhamento, áudio, aviso de cookies e registro de visitas. No resto do site, nada muda
+
+## [1.15.10] - 2026-12-28
+
+### Corrigido
+- Endereço de quadro inexistente ou não público responde com código 404, e não mais 200. A mensagem na página continua
+
+## [1.15.9] - 2026-12-28
+
+### Segurança
+- Os dados da tarefa, na API e no AJAX, não trazem mais os e-mails de quem criou, do responsável e de quem aparece no histórico
+
+## [1.15.8] - 2026-12-28
+
+### Segurança
+- O detalhe da tarefa, na página pública do quadro, mostra os campos como texto, sem interpretar HTML
+
+### Corrigido
+- O detalhe da tarefa dava erro de permissão até para quem tem acesso
+- Cartões do quadro público só são clicáveis para quem pode ver o detalhe. Para essas pessoas, também abrem pelo teclado
+
+## [1.15.7] - 2026-12-28
+
+### Corrigido
+- Página pública do quadro e detalhe da tarefa mostravam toda prioridade como "Normal"
+- Etiquetas de prioridade sem cor nas páginas públicas
+
+## [1.15.6] - 2026-12-28
+
+### Alterado
+- Título da página do projeto alinhado à borda do conteúdo
+
+## [1.15.5] - 2026-12-28
+
+### Alterado
+- Em telas estreitas, a rolagem lateral do quadro público para coluna a coluna
+
+## [1.15.4] - 2026-12-28
+
+### Alterado
+- Título da página pública do quadro alinhado à borda do quadro
+
+## [1.15.3] - 2026-12-28
+
+### Alterado
+- Colunas do quadro público podem ficar mais estreitas (mínimo de 215px), para cinco colunas caberem sem rolagem lateral em telas largas
+
+## [1.15.2] - 2026-12-28
+
+### Alterado
+- Página pública do quadro mais larga, com a mesma largura da página do projeto
+
+## [1.15.1] - 2026-12-28
+
+### Alterado
+- Quadro de tarefas das páginas públicas mais baixo: as colunas ficam lado a lado, cada uma com rolagem própria, e os cartões ficaram mais compactos. Em telas estreitas, o quadro rola para o lado
+
 ## [1.15.0] - 2026-12-24
 
 ### Adicionado

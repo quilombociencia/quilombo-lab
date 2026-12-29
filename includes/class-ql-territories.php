@@ -840,19 +840,19 @@ class QL_Territories {
     private function load_map_assets() {
         if (!wp_script_is('ql-territories', 'enqueued')) {
             // Leaflet CSS
-            wp_enqueue_style('leaflet', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', [], '1.9.4');
+            wp_enqueue_style('leaflet', QL_PLUGIN_URL . 'assets/vendor/leaflet/leaflet.css', [], '1.9.4');
             
             // Leaflet Draw CSS
-            wp_enqueue_style('leaflet-draw', 'https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css', ['leaflet'], '1.0.4');
+            wp_enqueue_style('leaflet-draw', QL_PLUGIN_URL . 'assets/vendor/leaflet-draw/leaflet.draw.css', ['leaflet'], '1.0.4');
             
             // CSS customizado
             wp_enqueue_style('ql-territories', QL_PLUGIN_URL . 'assets/css/territories.css', [], QL_PLUGIN_VERSION);
             
             // Leaflet JS
-            wp_enqueue_script('leaflet', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', [], '1.9.4', true);
+            wp_enqueue_script('leaflet', QL_PLUGIN_URL . 'assets/vendor/leaflet/leaflet.js', [], '1.9.4', true);
             
             // Leaflet Draw JS
-            wp_enqueue_script('leaflet-draw', 'https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js', ['leaflet'], '1.0.4', true);
+            wp_enqueue_script('leaflet-draw', QL_PLUGIN_URL . 'assets/vendor/leaflet-draw/leaflet.draw.js', ['leaflet'], '1.0.4', true);
             
             // Script customizado
             wp_enqueue_script('ql-territories', QL_PLUGIN_URL . 'assets/js/territories.js', ['jquery', 'leaflet'], QL_PLUGIN_VERSION, true);

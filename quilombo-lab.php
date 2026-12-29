@@ -3,7 +3,7 @@
  * Plugin Name: Quilombo Laboratório de Projetos
  * Plugin URI: https://quilombociencia.org
  * Description: Sistema completo de gestão de projetos integrado ao Plugin Gestão Coletiva. Gestão de projetos nativa do WordPress baseada em trilhas do Moodle.
- * Version: 1.15.0
+ * Version: 1.17.0
  * Author: Quilombo Ciência
  * Author URI: https://quilombociencia.org
  * License: GPL v3 or later
@@ -23,9 +23,9 @@ if (!defined('ABSPATH')) {
 define('QL_PLUGIN_FILE', __FILE__);
 define('QL_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('QL_PLUGIN_URL', plugin_dir_url(__FILE__));
-define('QL_PLUGIN_VERSION', '1.15.0'); // manter igual a Version no cabeçalho
+define('QL_PLUGIN_VERSION', '1.17.0'); // manter igual a Version no cabeçalho
 define('QL_PLUGIN_BASENAME', plugin_basename(__FILE__));
-define('QL_DB_VERSION', '1.8.0');
+define('QL_DB_VERSION', '1.9.0');
 
 /**
  * Classe principal do plugin
@@ -178,6 +178,7 @@ class QuilomboLaboratorio {
             'class-ql-moodle-integration.php',
             'class-ql-assemblies.php',
             'class-ql-moodle-tasks.php',
+            'class-ql-documents.php',
             'class-ql-moodle-notices.php',
             'class-ql-deleted-courses.php',
             'class-ql-moodle-page.php',
@@ -202,7 +203,10 @@ class QuilomboLaboratorio {
             'class-ql-trilha-sync.php',
             'class-ql-organizational-roles.php', // Novo sistema de papéis organizativos
             'class-ql-instances.php',            // Novo sistema de instâncias organizacionais
+            'class-ql-consultations.php',        // Consultas às instâncias
             'class-ql-contestations.php',        // Sistema de contestações
+            'class-ql-participation.php',        // Telas das consultas e contestações
+            'class-ql-notifications.php',        // Avisos, entregues pelo Moodle
             'class-ql-governance-modes.php',     // Sistema de modos de governança
             'class-ql-territories.php'           // Sistema de territorialização e georreferenciamento
         ];
@@ -309,6 +313,9 @@ class QuilomboLaboratorio {
         }
         
         // Instalação do complemento no Moodle
+        if (class_exists('QL_Documents')) {
+            QL_Documents::get_instance();
+        }
         if (class_exists('QL_Moodle_Tasks')) {
             QL_Moodle_Tasks::get_instance();
         }
@@ -393,6 +400,12 @@ class QuilomboLaboratorio {
         // Sistema de contestações - extensão do sistema de responsabilidades
         if (class_exists('QL_Contestations')) {
             QL_Contestations::get_instance();
+        }
+        if (class_exists('QL_Participation')) {
+            QL_Participation::get_instance();
+        }
+        if (class_exists('QL_Notifications')) {
+            QL_Notifications::get_instance();
         }
         
         // Sistema de modos de governança - visualização e controle organizacional
@@ -504,7 +517,7 @@ class QuilomboLaboratorio {
             
             wp_enqueue_script(
                 'vis-network',
-                'https://unpkg.com/vis-network@9.1.6/standalone/umd/vis-network.min.js',
+                QL_PLUGIN_URL . 'assets/vendor/vis-network/vis-network.min.js',
                 [],
                 '9.1.6',
                 true
@@ -928,6 +941,8 @@ class QuilomboLaboratorio {
         wp_clear_scheduled_hook('ql_moodle_groups_sync');
         wp_clear_scheduled_hook('ql_moodle_notices');
         wp_unschedule_hook('ql_assembly_dates');
+        wp_clear_scheduled_hook('ql_notifications_scan');
+        wp_clear_scheduled_hook('ql_notifications_send');
         
         // Flush rewrite rules
         flush_rewrite_rules();

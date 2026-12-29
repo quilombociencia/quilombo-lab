@@ -355,7 +355,14 @@ class QLGovernanceGraph {
             title: this.generateNodeTooltip(node)
         })));
         
-        this.edges.add(data.edges);
+        // O servidor envia source/target/weight; a vis-network espera from/to/width
+        this.edges.add(data.edges.map(edge => ({
+            id: edge.id,
+            from: edge.source,
+            to: edge.target,
+            color: edge.color,
+            width: 1 + (edge.weight || 0)
+        })));
         
         // Configurar opções específicas do modo
         const options = { ...this.defaultOptions };
@@ -423,17 +430,8 @@ class QLGovernanceGraph {
     
     applyModeSpecificLayout(data) {
         if (data.metadata.mode === 'assembly' && this.network) {
-            // Para modo assembleia, posicionar nós conforme coordenadas pré-definidas
-            setTimeout(() => {
-                const positions = {};
-                data.nodes.forEach(node => {
-                    if (node.x !== undefined && node.y !== undefined) {
-                        positions[node.id] = { x: node.x, y: node.y };
-                    }
-                });
-                this.network.setPositions(positions);
-                this.network.fit();
-            }, 500);
+            // No modo assembleia, os nós já chegam com as posições; falta ajustar o zoom
+            setTimeout(() => this.network.fit(), 500);
         } else if (data.metadata.mode === 'decentralized' && this.network) {
             // Para modo descentralizado, aplicar clustering
             setTimeout(() => {

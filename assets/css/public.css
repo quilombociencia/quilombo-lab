@@ -132,10 +132,19 @@
 
 /* ========== QUADRO KANBAN PÚBLICO ========== */
 .ql-public-kanban {
+    max-width: 1200px; /* mesma largura da página do projeto */
+    box-sizing: border-box;
     background: var(--ql-public-bg);
     border-radius: var(--ql-public-radius);
     padding: 20px;
-    margin: 20px 0;
+    margin: 20px auto;
+}
+
+/* Título do tema (e a linha de autoria, no projeto) alinhado à borda do conteúdo */
+.ql-board-page main h1.wp-block-post-title,
+.single-ql_public_project main h1.wp-block-post-title,
+.single-ql_public_project main h1.wp-block-post-title + .wp-block-group {
+    max-width: 1200px;
 }
 
 .ql-public-board-header {
@@ -157,10 +166,16 @@
 }
 
 .ql-public-kanban-board {
+    --ql-public-tasks-height: 380px; /* altura máxima da lista de cada coluna */
+    font-size: 1rem; /* não herdar a fonte grande do tema */
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 20px;
-    margin-top: 30px;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(215px, 1fr);
+    align-items: start;
+    gap: 15px;
+    margin-top: 20px;
+    padding: 4px 4px 12px;
+    overflow-x: auto;
 }
 
 .ql-public-kanban-column {
@@ -173,13 +188,13 @@
 .ql-public-column-header {
     background: var(--ql-public-primary);
     color: var(--ql-public-bg-white);
-    padding: 15px 20px;
+    padding: 8px 45px;
     text-align: center;
     position: relative;
 }
 
 .ql-public-column-title {
-    font-size: 1.2em;
+    font-size: 1.05em;
     margin: 0;
     font-weight: 500;
 }
@@ -187,12 +202,12 @@
 .ql-public-column-count {
     position: absolute;
     top: 50%;
-    right: 15px;
+    right: 10px;
     transform: translateY(-50%);
     background: rgba(255, 255, 255, 0.3);
     border-radius: 50%;
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -201,21 +216,39 @@
 }
 
 .ql-public-tasks-list {
-    padding: 20px;
-    min-height: 200px;
+    padding: 10px;
+    min-height: 60px;
+    max-height: var(--ql-public-tasks-height);
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.ql-public-tasks-list:focus-visible {
+    outline: 2px solid var(--ql-public-secondary);
+    outline-offset: -2px;
 }
 
 .ql-public-task {
     background: var(--ql-public-bg-white);
     border: 1px solid var(--ql-public-border);
     border-radius: var(--ql-public-radius);
-    padding: 15px;
-    margin-bottom: 15px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
     transition: all 0.3s ease;
     border-left: 4px solid var(--ql-public-secondary);
 }
 
-.ql-public-task:hover {
+/* Só os cartões que abrem o detalhe reagem ao mouse e ao teclado */
+.ql-public-task[data-task-id] {
+    cursor: pointer;
+}
+
+.ql-public-task[data-task-id]:focus-visible {
+    outline: 2px solid var(--ql-public-secondary);
+    outline-offset: 1px;
+}
+
+.ql-public-task[data-task-id]:hover {
     box-shadow: var(--ql-public-shadow);
     transform: translateY(-2px);
 }
@@ -225,18 +258,24 @@
 }
 
 .ql-public-task-title {
-    font-size: 1.1em;
+    font-size: 0.95em;
     font-weight: 600;
     color: var(--ql-public-primary);
-    margin: 0 0 10px 0;
+    margin: 0 0 4px 0;
     line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 .ql-public-task-description {
     color: var(--ql-public-text);
-    font-size: 0.95em;
-    line-height: 1.5;
-    margin: 0 0 15px 0;
+    font-size: 0.85em;
+    line-height: 1.4;
+    margin: 0 0 6px 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
 }
 
 .ql-public-task-meta {
@@ -249,7 +288,7 @@
 }
 
 .ql-public-task-priority {
-    padding: 4px 10px;
+    padding: 2px 8px;
     border-radius: 15px;
     font-weight: 600;
     text-transform: uppercase;
@@ -442,8 +481,16 @@
     }
     
     .ql-public-kanban-board {
-        grid-template-columns: 1fr;
-        gap: 15px;
+        --ql-public-tasks-height: 320px;
+        grid-auto-columns: minmax(min(215px, 85%), 1fr);
+        gap: 12px;
+        scroll-snap-type: x mandatory; /* rolagem lateral coluna a coluna */
+        scroll-padding-inline: 4px;
+    }
+    
+    .ql-public-kanban-column {
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
     }
     
     .ql-public-projects-grid {
@@ -462,12 +509,6 @@
     .ql-public-project-meta {
         flex-direction: column;
         gap: 10px;
-    }
-    
-    .ql-public-task-meta {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 8px;
     }
 }
 
@@ -496,17 +537,6 @@
         gap: 10px;
     }
     
-    .ql-public-tasks-list {
-        padding: 15px;
-    }
-    
-    .ql-public-task {
-        padding: 12px;
-    }
-    
-    .ql-public-column-header {
-        padding: 12px 15px;
-    }
 }
 
 /* ========== ANIMAÇÕES ========== */
@@ -635,6 +665,10 @@
     max-width: 1200px;
     margin: 0 auto;
     padding: 20px;
+}
+
+.single-ql_public_project .ql-projeto-single {
+    padding-inline: 0; /* o tema já dá o recuo lateral */
 }
 
 .ql-projeto-header {

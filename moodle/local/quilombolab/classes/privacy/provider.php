@@ -8,7 +8,7 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\userlist;
 
 /**
- * O complemento não guarda dados pessoais. Ao abrir a página do projeto, informa ao WordPress o número da pessoa.
+ * O complemento não guarda dados pessoais: os avisos que entrega ficam com o sistema de mensagens do Moodle. Ao abrir a página do projeto, informa ao WordPress o número da pessoa.
  */
 class provider implements
         \core_privacy\local\metadata\provider,
@@ -16,6 +16,7 @@ class provider implements
         \core_privacy\local\request\core_userlist_provider {
 
     public static function get_metadata(collection $collection): collection {
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection->add_external_location_link('wordpress', ['userid' => 'privacy:metadata:wordpress:userid'], 'privacy:metadata:wordpress');
     }
 

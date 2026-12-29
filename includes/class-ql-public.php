@@ -28,7 +28,10 @@ class QL_Public {
         add_action('init', [$this, 'init']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_scripts']);
         add_filter('the_content', [$this, 'filter_project_content']);
+        add_filter('body_class', [$this, 'add_board_body_class']);
         add_action('template_redirect', [$this, 'handle_project_redirects'], 1);
+        add_action('template_redirect', [$this, 'send_missing_board_status'], 1);
+        add_action('wp', [$this, 'disable_wp_involve'], 1);
         add_filter('post_thumbnail_html', [$this, 'hide_theme_thumbnail'], 10, 2);
         
         // Hooks para sincronização com posts públicos
@@ -137,7 +140,7 @@ class QL_Public {
      * Verificar se assets públicos devem ser carregados
      */
     private function should_load_assets() {
-        if (is_singular('ql_public_project') || get_query_var('ql_board_id')) {
+        if (is_singular('ql_public_project') || self::is_board_page()) {
             return true;
         }
 
@@ -156,6 +159,16 @@ class QL_Public {
     }
 
     /**
+     * Identificar a página do quadro, para o CSS alinhar o título do tema
+     */
+    public function add_board_body_class($classes) {
+        if (self::is_board_page()) {
+            $classes[] = 'ql-board-page';
+        }
+        return $classes;
+    }
+
+    /**
      * Filtrar conteúdo de projetos
      */
     public function filter_project_content($content) {
@@ -166,9 +179,8 @@ class QL_Public {
             return $content;
         }
         
-        $board_id = get_query_var('ql_board_id');
-        if ($board_id) {
-            return $this->render_board_public_page(intval($board_id));
+        if (self::is_board_page()) {
+            return $this->render_board_public_page(intval(get_query_var('ql_board_id')));
         }
         
         return $content;
@@ -185,13 +197,85 @@ class QL_Public {
     }
     
     /**
-     * Renderizar página pública do quadro
+     * A página atual é do Laboratório? Projeto, quadro ou página com conteúdo do plugin. Artigos do blog não contam
      */
-    private function render_board_public_page($board_id) {
-        if (!class_exists('QL_Board')) {
-            return '<p class="ql-error">' . __('Funcionalidade não disponível', 'quilombo-lab') . '</p>';
+    private static function is_lab_page() {
+        if (is_singular('ql_public_project') || self::is_board_page() || QL_Participation::is_participation_page()) {
+            return true;
         }
-
+        
+        $page = is_page() ? get_queried_object() : null;
+        return $page instanceof WP_Post
+            && (strpos($page->post_content, '[ql_') !== false || get_post_meta($page->ID, '_ql_project_id', true));
+    }
+    
+    /**
+     * Nas páginas do Laboratório, desligar o WP Involve: reações, compartilhamento, áudio e registro de visitas.
+     * Só o aviso de cookies fica
+     */
+    public function disable_wp_involve() {
+        if (!defined('WP_INVOLVE_PLUGIN_DIR_PATH') || !self::is_lab_page()) {
+            return;
+        }
+        
+        global $wp_filter;
+        $dir = trailingslashit(wp_normalize_path(realpath(WP_INVOLVE_PLUGIN_DIR_PATH)));
+        
+        foreach (['wp', 'wp_enqueue_scripts', 'wp_head', 'the_content', 'wp_footer'] as $hook) {
+            if (empty($wp_filter[$hook])) {
+                continue;
+            }
+            foreach ($wp_filter[$hook]->callbacks as $priority => $callbacks) {
+                foreach ($callbacks as $callback) {
+                    $file = self::get_callback_file($callback['function']);
+                    if (strpos($file, $dir) === 0 && basename($file) !== 'gdpr-banner.php') {
+                        remove_filter($hook, $callback['function'], $priority);
+                    }
+                }
+            }
+        }
+    }
+    
+    /**
+     * Arquivo onde uma função de gancho foi escrita
+     */
+    private static function get_callback_file($callback) {
+        try {
+            if (is_string($callback) && strpos($callback, '::') !== false) {
+                $callback = explode('::', $callback, 2);
+            }
+            $reflection = is_array($callback)
+                ? new ReflectionMethod($callback[0], $callback[1])
+                : (is_object($callback) && !$callback instanceof Closure
+                    ? new ReflectionMethod($callback, '__invoke')
+                    : new ReflectionFunction($callback));
+            return wp_normalize_path((string) $reflection->getFileName());
+        } catch (ReflectionException $e) {
+            return '';
+        }
+    }
+    
+    /**
+     * A página atual é a de um quadro, exista ele ou não?
+     */
+    private static function is_board_page() {
+        return get_query_var('ql_board_id') !== '';
+    }
+    
+    /**
+     * Quadro inexistente ou não público: responder 404. A página ainda mostra a mensagem
+     */
+    public function send_missing_board_status() {
+        if (self::is_board_page() && !$this->get_public_board(intval(get_query_var('ql_board_id')))) {
+            status_header(404);
+            nocache_headers();
+        }
+    }
+    
+    /**
+     * Quadro de projeto público e publicado, ou null
+     */
+    private function get_public_board($board_id) {
         global $wpdb;
 
         $board = $wpdb->get_row($wpdb->prepare(
@@ -202,10 +286,18 @@ class QL_Public {
             $board_id
         ), ARRAY_A);
         
-        if ($board && in_array($board['project_status'], self::UNPUBLISHED_STATUSES, true)) {
-            $board = null;
+        return $board && !in_array($board['project_status'], self::UNPUBLISHED_STATUSES, true) ? $board : null;
+    }
+    
+    /**
+     * Renderizar página pública do quadro
+     */
+    private function render_board_public_page($board_id) {
+        if (!class_exists('QL_Board')) {
+            return '<p class="ql-error">' . __('Funcionalidade não disponível', 'quilombo-lab') . '</p>';
         }
 
+        $board = $this->get_public_board($board_id);
         if (!$board) {
             return '<p class="ql-error">' . __('Quadro não encontrado ou não é público', 'quilombo-lab') . '</p>';
         }
@@ -232,7 +324,7 @@ class QL_Public {
             </div>
 
             <div class="ql-public-kanban-board" id="ql-public-kanban">
-                <?php echo $this->render_kanban_columns($board['id']); ?>
+                <?php echo $this->render_kanban_columns($board['id'], QL_Project::current_user_can_view($board['project_id'])); ?>
             </div>
         </div>
         <?php
@@ -242,7 +334,7 @@ class QL_Public {
     /**
      * Renderizar colunas Kanban
      */
-    private function render_kanban_columns($board_id) {
+    private function render_kanban_columns($board_id, $can_open_tasks = false) {
         if (!class_exists('QL_Column')) {
             return '<p class="ql-error">' . __('Funcionalidade não disponível', 'quilombo-lab') . '</p>';
         }
@@ -266,9 +358,9 @@ class QL_Public {
                     <span class="ql-public-column-count"><?php echo count($column['tasks']); ?></span>
                 </div>
 
-                <div class="ql-public-tasks-list">
+                <div class="ql-public-tasks-list" role="region" tabindex="0" aria-label="<?php echo esc_attr($column['name']); ?>">
                     <?php foreach ($column['tasks'] as $task): ?>
-                        <div class="ql-public-task" data-task-id="<?php echo $task['id']; ?>">
+                        <div class="ql-public-task"<?php if ($can_open_tasks): // mesma regra da API que preenche o detalhe ?> data-task-id="<?php echo esc_attr($task['id']); ?>" role="button" tabindex="0"<?php endif; ?>>
                             <div class="ql-public-task-title"><?php echo esc_html($task['title']); ?></div>
 
                             <?php if ($task['description']): ?>
@@ -278,8 +370,8 @@ class QL_Public {
                             <?php endif; ?>
 
                             <div class="ql-public-task-meta">
-                                <div class="ql-public-task-priority priority-<?php echo esc_attr($task['priority']); ?>">
-                                    <?php echo $this->get_priority_label($task['priority']); ?>
+                                <div class="ql-public-task-priority priority-<?php echo esc_attr(self::get_priority_level($task['priority'])); ?>">
+                                    <?php echo esc_html(self::get_priority_label($task['priority'])); ?>
                                 </div>
 
                                 <?php if (!empty($task['assigned_user_name'])): ?>
@@ -315,7 +407,7 @@ class QL_Public {
     /**
      * Obter label da prioridade
      */
-    private function get_priority_label($priority) {
+    public static function get_priority_label($priority) {
         $labels = [
             1 => __('Baixa', 'quilombo-lab'),
             2 => __('Normal', 'quilombo-lab'),
@@ -323,7 +415,17 @@ class QL_Public {
             4 => __('Urgente', 'quilombo-lab')
         ];
         
-        return $labels[$priority] ?? $labels[2];
+        return $labels[self::get_priority_level($priority)];
+    }
+    
+    /**
+     * Nível da prioridade, de 1 a 4. O banco guarda texto (low, normal, high, urgent); números também são aceitos
+     */
+    public static function get_priority_level($priority) {
+        $levels = ['low' => 1, 'normal' => 2, 'high' => 3, 'urgent' => 4];
+        $level = is_numeric($priority) ? (int) $priority : ($levels[$priority] ?? 2);
+        
+        return $level >= 1 && $level <= 4 ? $level : 2;
     }
     
     /**

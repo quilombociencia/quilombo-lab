@@ -15,3 +15,10 @@ $observers = array_map(fn($event) => [
     'group_created', 'group_updated', 'group_deleted', 'group_member_added', 'group_member_removed',
     'grouping_created', 'grouping_updated', 'grouping_deleted', 'grouping_group_assigned', 'grouping_group_unassigned',
 ]);
+
+// Arquivos acrescentados ou retirados de uma pasta: pode ser a dos documentos do projeto.
+$observers[] = [
+    'eventname' => '\mod_folder\event\folder_updated',
+    'callback' => '\local_quilombolab\notifier::observe',
+    'internal' => false,
+];
