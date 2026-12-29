@@ -113,6 +113,7 @@ class ensure_roles extends external_api {
                     $DB->insert_record('role_context_levels', (object) $level);
                 }
             }
+            \local_quilombolab\profile::show_roles();
             $transaction->allow_commit();
         }
 

@@ -44,6 +44,18 @@ $functions = [
         'type' => 'write',
         'capabilities' => 'moodle/role:assign, moodle/course:manageactivities',
     ],
+    'local_quilombolab_set_documents_intro' => [
+        'classname' => 'local_quilombolab\external\set_documents_intro',
+        'description' => 'Changes the description of the documents folder, unless it was changed in Moodle meanwhile.',
+        'type' => 'write',
+        'capabilities' => 'moodle/course:manageactivities',
+    ],
+    'local_quilombolab_create_course' => [
+        'classname' => 'local_quilombolab\external\create_course',
+        'description' => 'Creates the hidden course of an approved Quilombo Lab request, guided by who asked for it.',
+        'type' => 'write',
+        'capabilities' => 'moodle/course:create, moodle/role:assign',
+    ],
     'local_quilombolab_get_my_tasks' => [
         'classname' => 'local_quilombolab\external\get_my_tasks',
         'description' => 'Shows the open tasks of the current user in all Quilombo Lab projects.',

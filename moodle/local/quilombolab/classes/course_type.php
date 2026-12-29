@@ -56,7 +56,7 @@ class course_type {
     }
 
     /** Categoria de cada tipo: a criada ou reconhecida na instalação ou, se ela não serve mais, a primeira do tipo. */
-    private static function get_categories(): array {
+    public static function get_categories(): array {
         global $DB;
 
         $known = json_decode((string) get_config('local_quilombolab', 'categories'), true) ?: [];

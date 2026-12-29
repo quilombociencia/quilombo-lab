@@ -3,14 +3,17 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['activity'] = 'atividade da trilha';
 $string['balance'] = 'Saldo';
+$string['collectiveroles'] = 'No coletivo';
+$string['courseroles'] = 'Nas trilhas';
 $string['coursetype'] = 'Tipo da trilha';
 $string['coursetype_help'] = 'Define a categoria da trilha e o quadro do projeto dela no Laboratório.
 
 Ao salvar, a trilha vai para a categoria do tipo escolhido. Se a categoria do campo abaixo já for desse tipo, como uma subcategoria, ela é mantida.';
 $string['coursetype_required'] = 'Escolha o tipo da trilha.';
 $string['document_expired'] = 'Este endereço não vale mais, ou o documento saiu da pasta. Abra o documento de novo pela página do projeto no Laboratório.';
+$string['documentation'] = 'Propor ou submeter uma trilha';
 $string['documents'] = 'Documentação do projeto';
-$string['documents_intro'] = '<p>Repositório de documentos do projeto. Os arquivos desta pasta aparecem na página do projeto no Laboratório: se o projeto é público, qualquer pessoa pode abri-los. Se esta pasta for ocultada ou tiver restrição de acesso, eles deixam de aparecer lá.</p>';
+$string['documents_intro'] = '<p>Repositório de documentos do projeto.</p>';
 $string['due'] = 'até {$a}';
 $string['expenses'] = 'Investido';
 $string['finance'] = 'Finanças';
@@ -31,6 +34,7 @@ $string['openboard'] = 'Abrir o quadro';
 $string['openfinance'] = 'Ver lançamentos';
 $string['openlab'] = 'Abrir no Laboratório';
 $string['openproject'] = 'Abrir a página do projeto';
+$string['organizationalroles'] = 'Papéis';
 $string['people'] = 'participantes: {$a}';
 $string['planned'] = 'Lançamentos previstos, ainda não efetivados: {$a}';
 $string['pluginname'] = 'Quilombo Lab';
