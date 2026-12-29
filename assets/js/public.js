@@ -38,12 +38,12 @@
             var self = this;
             
             // Clique em tarefa para mostrar detalhes
-            $(document).on('click', '.ql-public-task', function(e) {
-                e.preventDefault();
-                var taskId = $(this).data('task-id');
-                if (taskId) {
-                    self.showTaskDetails(taskId);
+            $(document).on('click keydown', '.ql-public-task[data-task-id]', function(e) {
+                if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') {
+                    return;
                 }
+                e.preventDefault();
+                self.showTaskDetails($(this).data('task-id'));
             });
             
             // Navegação entre projetos
@@ -79,6 +79,19 @@
             });
         },
 
+        // Escapar texto antes de inserir no HTML
+        escapeHtml: function(value) {
+            return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function(char) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
+            });
+        },
+
+        // Texto de um conteúdo com HTML, mantendo as quebras de linha. O DOMParser não executa scripts
+        htmlToText: function(html) {
+            var withBreaks = String(html || '').replace(/<br\s*\/?>|<\/(p|div|li|h[1-6])>/gi, '$&\n');
+            return new DOMParser().parseFromString(withBreaks, 'text/html').body.textContent.trim();
+        },
+
         // Mostrar detalhes da tarefa
         showTaskDetails: function(taskId) {
             var self = this;
@@ -99,12 +112,13 @@
             $.ajax({
                 url: this.config.apiEndpoint + 'tasks/' + taskId,
                 method: 'GET',
+                headers: { 'X-WP-Nonce': this.config.nonce },
                 success: function(task) {
                     self.populateTaskDetails(task);
                 },
                 error: function(xhr) {
                     var error = xhr.responseJSON?.message || 'Erro ao carregar detalhes da tarefa';
-                    modalBody.html('<div class="ql-error-state"><p>' + error + '</p></div>');
+                    modalBody.html('<div class="ql-error-state"><p>' + self.escapeHtml(error) + '</p></div>');
                 }
             });
         },
@@ -113,6 +127,7 @@
         populateTaskDetails: function(task) {
             var modal = $('#ql-task-details-modal');
             var modalBody = modal.find('.ql-modal-body');
+            var esc = this.escapeHtml;
             
             var priorityLabels = {
                 1: 'Baixa',
@@ -120,6 +135,11 @@
                 3: 'Alta',
                 4: 'Urgente'
             };
+            // O banco guarda a prioridade como texto
+            var priorityLevel = { low: 1, normal: 2, high: 3, urgent: 4 }[task.priority] || task.priority;
+            if (!priorityLabels[priorityLevel]) {
+                priorityLevel = 2;
+            }
             
             var statusLabels = {
                 'open': 'Aberta',
@@ -132,8 +152,8 @@
             if (task.assigned_user_name) {
                 assigneeHtml = `
                     <div class="ql-task-detail-assignee">
-                        <div class="ql-task-avatar">${task.assigned_user_name.charAt(0).toUpperCase()}</div>
-                        <span>${task.assigned_user_name}</span>
+                        <div class="ql-task-avatar">${esc(task.assigned_user_name.charAt(0).toUpperCase())}</div>
+                        <span>${esc(task.assigned_user_name)}</span>
                     </div>
                 `;
             } else {
@@ -157,22 +177,22 @@
             var detailsHtml = `
                 <div class="ql-task-details">
                     <div class="ql-task-header">
-                        <h3 class="ql-task-title">${task.title}</h3>
-                        <span class="ql-task-priority priority-${task.priority}">
-                            ${priorityLabels[task.priority] || 'Normal'}
+                        <h3 class="ql-task-title">${esc(task.title)}</h3>
+                        <span class="ql-public-task-priority priority-${priorityLevel}">
+                            ${priorityLabels[priorityLevel]}
                         </span>
                     </div>
                     
                     <div class="ql-task-description">
                         <h4>Descrição</h4>
-                        <p>${task.description || 'Sem descrição disponível'}</p>
+                        <p style="white-space: pre-line">${esc(this.htmlToText(task.description) || 'Sem descrição disponível')}</p>
                     </div>
                     
                     <div class="ql-task-meta-details">
                         <div class="ql-meta-item">
                             <label>Status:</label>
-                            <span class="ql-task-status status-${task.status}">
-                                ${statusLabels[task.status] || task.status}
+                            <span class="ql-task-status status-${esc(task.status)}">
+                                ${esc(statusLabels[task.status] || task.status)}
                             </span>
                         </div>
                         
@@ -202,7 +222,7 @@
                     ${task.estimated_hours ? `
                         <div class="ql-task-estimate">
                             <label>Estimativa de tempo:</label>
-                            <span>${task.estimated_hours} hora(s)</span>
+                            <span>${esc(task.estimated_hours)} hora(s)</span>
                         </div>
                     ` : ''}
                 </div>

@@ -1428,7 +1428,26 @@ class QL_Instances {
         $instance = $this->get_instance_by_id($instance_id);
         if (!$instance) return false;
         
-        return in_array($instance->status, ['active', 'complete']);
+        return self::is_active_status($instance->status);
+    }
+    
+    /**
+     * Círculos com gente suficiente ficam 'complete'; as demais instâncias, 'active'
+     */
+    public static function is_active_status($status) {
+        return in_array($status, ['active', 'complete'], true);
+    }
+    
+    /**
+     * Todas as instâncias de uma hierarquia, em lista: as do topo e as que fazem parte de outras
+     */
+    public static function flatten_hierarchy($hierarchy) {
+        $list = [];
+        foreach ($hierarchy as $instance) {
+            $list[] = $instance;
+            $list = array_merge($list, self::flatten_hierarchy($instance->children));
+        }
+        return $list;
     }
     
     /**

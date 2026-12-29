@@ -337,6 +337,7 @@ class QL_Settings {
                                 <input type="checkbox" name="enable_notifications" value="1" <?php checked($settings['enable_notifications'], 1); ?> />
                                 <?php _e('Ativar sistema de notificações', 'quilombo-lab'); ?>
                             </label>
+                            <p class="description"><?php _e('Avisos de tarefas, finanças e participação, entregues como notificações do Moodle. Quem não tem conta ligada ao Moodle recebe por e-mail.', 'quilombo-lab'); ?></p>
                         </td>
                     </tr>
                     
@@ -674,16 +675,16 @@ class QL_Settings {
                     <tr>
                         <th scope="row"><?php _e('CDN FullCalendar', 'quilombo-lab'); ?></th>
                         <td>
-                            <input type="url" name="fullcalendar_cdn" value="<?php echo esc_attr($settings['fullcalendar_cdn']); ?>" class="large-text" />
-                            <p class="description"><?php _e('URL do CDN para FullCalendar (deixe vazio para usar padrão).', 'quilombo-lab'); ?></p>
+                            <input type="url" name="fullcalendar_cdn" value="<?php echo esc_attr(QL_Config::external_library_url($settings['fullcalendar_cdn'])); ?>" class="large-text" />
+                            <p class="description"><?php _e('Deixe vazio para usar a cópia incluída no plugin (recomendado). Um endereço externo recebe o IP de quem abre o calendário.', 'quilombo-lab'); ?></p>
                         </td>
                     </tr>
                     
                     <tr>
                         <th scope="row"><?php _e('CDN Font Awesome', 'quilombo-lab'); ?></th>
                         <td>
-                            <input type="url" name="fontawesome_cdn" value="<?php echo esc_attr($settings['fontawesome_cdn']); ?>" class="large-text" />
-                            <p class="description"><?php _e('URL do CDN para Font Awesome (deixe vazio para usar padrão).', 'quilombo-lab'); ?></p>
+                            <input type="url" name="fontawesome_cdn" value="<?php echo esc_attr(QL_Config::external_library_url($settings['fontawesome_cdn'])); ?>" class="large-text" />
+                            <p class="description"><?php _e('Deixe vazio para usar a cópia incluída no plugin (recomendado). Um endereço externo recebe o IP de quem visita.', 'quilombo-lab'); ?></p>
                         </td>
                     </tr>
                     
@@ -827,8 +828,8 @@ class QL_Settings {
             'log_level' => 'error',
             'enable_data_cache' => true,
             'cache_timeout' => 60,
-            'fullcalendar_cdn' => 'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js',
-            'fontawesome_cdn' => 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css',
+            'fullcalendar_cdn' => '',
+            'fontawesome_cdn' => '',
             'auto_backup_before_migration' => true
         ];
         

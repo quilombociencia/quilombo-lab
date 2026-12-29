@@ -43,7 +43,7 @@ class notifier {
         $level = self::PEOPLE;
         if ($event->eventname === '\core\event\course_deleted') {
             $level = self::DELETED;
-        } else if (strpos($event->eventname, '\core\event\course_module_') === 0) {
+        } else if (strpos($event->eventname, '\core\event\course_module_') === 0 || $event->eventname === '\mod_folder\event\folder_updated') {
             $level = self::ACTIVITIES;
         } else if (strpos($event->eventname, '\core\event\course_') === 0) {
             $level = self::COURSE;

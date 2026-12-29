@@ -5,10 +5,23 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Classe para gestão do sistema de contestações no Quilombo Lab
- * Baseada na estrutura do plugin GC mas adaptada para o modelo organizativo radicular
+ * Contestações: questionar uma ação que já foi tomada por uma pessoa ou instância.
+ *
+ * Do modelo organizativo: as pessoas podem contestar ações umas das outras no âmbito do projeto, e a contestação funciona
+ * de modo semelhante à consulta. Etapas:
+ *   open            quem responde pela ação tem um prazo para responder
+ *   under_review    quem contestou aceita a resposta ou leva a questão à votação
+ *   community_vote  as pessoas do projeto votam até o prazo ou até haver uma maioria clara
+ *   resolved, expired
+ * Sem resposta no prazo, vai à votação. Sem análise da resposta no prazo, a resposta vale como aceita.
  */
 class QL_Contestations {
+    
+    /** Votos para decidir antes do prazo, e a maioria necessária (em %) */
+    const MIN_VOTES = 5;
+    const MAJORITY = 60;
+    /** Votos sem maioria a partir dos quais a questão vai para mediação */
+    const MEDIATION_VOTES = 10;
     
     private static $instance = null;
     
@@ -21,12 +34,6 @@ class QL_Contestations {
     
     private function __construct() {
         add_action('ql_install_tables', [$this, 'create_tables']);
-        add_action('wp_ajax_ql_create_contestation', [$this, 'ajax_create_contestation']);
-        add_action('wp_ajax_ql_respond_contestation', [$this, 'ajax_respond_contestation']);
-        add_action('wp_ajax_ql_vote_contestation', [$this, 'ajax_vote_contestation']);
-        
-        // Hook para integração com sistema GC
-        add_action('ql_integrate_with_gc', [$this, 'integrate_with_gc_contestations']);
     }
     
     /**
@@ -132,725 +139,511 @@ class QL_Contestations {
         dbDelta($sql4);
     }
     
-    /**
-     * Criar nova contestação
-     */
-    public function create_contestation($data) {
-        global $wpdb;
-        
-        // Validar dados obrigatórios
-        $required_fields = ['target_type', 'target_id', 'target_description', 'contestation_type', 'title', 'description'];
-        foreach ($required_fields as $field) {
-            if (empty($data[$field])) {
-                return new WP_Error('missing_field', "Campo obrigatório: $field");
-            }
-        }
-        
-        // Verificar autorização para contestar
-        if (!$this->can_create_contestation(get_current_user_id(), $data)) {
-            return new WP_Error('unauthorized', 'Não autorizado a criar esta contestação');
-        }
-        
-        $contestations_table = $wpdb->prefix . 'ql_contestations';
-        
-        // Determinar prazos baseados na urgência
-        $urgency = $data['urgency_level'] ?? 'medium';
-        if (!in_array($urgency, ['low', 'medium', 'high', 'critical'], true)) {
-            $urgency = 'medium';
-        }
-        $deadlines = $this->calculate_deadlines($urgency);
-        
-        // Determinar instâncias e autoridades afetadas
-        $affected_data = $this->determine_affected_parties($data['target_type'], $data['target_id']);
-        
-        $contestation_data = [
-            'target_type' => sanitize_text_field($data['target_type']),
-            'target_id' => intval($data['target_id']),
-            'target_description' => sanitize_textarea_field($data['target_description']),
-            'contestation_type' => sanitize_text_field($data['contestation_type']),
-            'title' => sanitize_text_field($data['title']),
-            'description' => sanitize_textarea_field($data['description']),
-            'evidence' => sanitize_textarea_field($data['evidence'] ?? ''),
-            'author_id' => get_current_user_id(),
-            'author_instance_id' => intval($data['author_instance_id'] ?? 0),
-            'urgency_level' => $urgency,
-            'affected_instances' => json_encode($affected_data['instances']),
-            'required_authorities' => json_encode($affected_data['authorities']),
-            'deadline_response' => $deadlines['response'],
-            'deadline_resolution' => $deadlines['resolution'],
-            'metadata' => json_encode($data['metadata'] ?? [])
+    // ------------------------------------------------------------------- Rótulos
+    
+    public static function get_status_label($status) {
+        $labels = [
+            'open' => __('Aguardando resposta', 'quilombo-lab'),
+            'under_review' => __('Resposta em análise', 'quilombo-lab'),
+            'community_vote' => __('Em votação', 'quilombo-lab'),
+            'resolved' => __('Resolvida', 'quilombo-lab'),
+            'dismissed' => __('Improcedente', 'quilombo-lab'),
+            'expired' => __('Encerrada sem decisão', 'quilombo-lab')
         ];
-        
-        $result = $wpdb->insert($contestations_table, $contestation_data);
-        
-        if ($result === false) {
-            return new WP_Error('db_error', 'Erro ao criar contestação');
-        }
-        
-        $contestation_id = $wpdb->insert_id;
-        
-        // Criar post público se necessário
-        if (!empty($data['create_public_post'])) {
-            $this->create_contestation_post($contestation_id, $contestation_data);
-        }
-        
-        // Notificar partes envolvidas
-        $this->notify_contestation_parties($contestation_id, $affected_data);
-        
-        do_action('ql_contestation_created', $contestation_id, $contestation_data);
-        
-        return $contestation_id;
+        return $labels[$status] ?? $status;
     }
     
-    /**
-     * Responder a uma contestação
-     */
-    public function respond_to_contestation($contestation_id, $response_data) {
-        global $wpdb;
-        
-        // Verificar se pode responder
-        if (!$this->can_respond_to_contestation(get_current_user_id(), $contestation_id)) {
-            return new WP_Error('unauthorized', 'Não autorizado a responder a esta contestação');
-        }
-        
-        // Verificar se contestação existe e está aberta
-        $contestation = $this->get_contestation($contestation_id);
-        if (!$contestation || !in_array($contestation->status, ['open', 'under_review'])) {
-            return new WP_Error('invalid_status', 'Contestação não pode receber respostas no estado atual');
-        }
-        
-        $responses_table = $wpdb->prefix . 'ql_contestation_responses';
-        
-        $response = [
-            'contestation_id' => $contestation_id,
-            'responder_id' => get_current_user_id(),
-            'responder_role' => sanitize_text_field($response_data['responder_role']),
-            'response_type' => sanitize_text_field($response_data['response_type']),
-            'content' => sanitize_textarea_field($response_data['content']),
-            'proposed_actions' => sanitize_textarea_field($response_data['proposed_actions'] ?? ''),
-            'evidence' => sanitize_textarea_field($response_data['evidence'] ?? '')
-        ];
-        
-        $result = $wpdb->insert($responses_table, $response);
-        
-        if ($result === false) {
-            return new WP_Error('db_error', 'Erro ao criar resposta');
-        }
-        
-        // Atualizar status da contestação
-        $this->update_contestation_status($contestation_id, 'under_review');
-        
-        // Notificar autor da contestação
-        $this->notify_contestation_response($contestation_id, $wpdb->insert_id);
-        
-        do_action('ql_contestation_response_created', $contestation_id, $wpdb->insert_id);
-        
-        return $wpdb->insert_id;
-    }
-    
-    /**
-     * Criar post público para contestação com formulário de votação
-     */
-    public function create_contestation_post($contestation_id, $contestation_data) {
-        $contestation = $this->get_contestation($contestation_id);
-        if (!$contestation) {
-            return false;
-        }
-        
-        // Determinar categoria do projeto ou usar categoria padrão
-        $project_category = $this->get_project_category($contestation->target_type, $contestation->target_id);
-        
-        // Título do post
-        $post_title = sprintf('Contestação: %s', $contestation->title);
-        
-        // Conteúdo do post
-        $post_content = $this->generate_contestation_post_content($contestation);
-        
-        // Criar o post
-        $post_data = [
-            'post_title' => $post_title,
-            'post_content' => $post_content,
-            'post_status' => 'publish',
-            'post_type' => 'post',
-            'post_author' => $contestation->author_id,
-            'post_category' => $project_category ? [$project_category] : [get_option('default_category')]
-        ];
-        
-        $post_id = wp_insert_post($post_data);
-        
-        if ($post_id && !is_wp_error($post_id)) {
-            // Criar formulário Ninja Forms se disponível
-            $form_id = $this->create_voting_form($contestation_id, $post_id);
-            
-            // Atualizar contestação com IDs do post e formulário
-            global $wpdb;
-            $wpdb->update(
-                $wpdb->prefix . 'ql_contestations',
-                [
-                    'post_id' => $post_id,
-                    'form_id' => $form_id
-                ],
-                ['id' => $contestation_id]
-            );
-            
-            // Adicionar metadados ao post
-            update_post_meta($post_id, 'ql_contestation_id', $contestation_id);
-            update_post_meta($post_id, 'ql_contestation_type', 'contestation');
-            update_post_meta($post_id, 'ql_voting_form_id', $form_id);
-            
-            return $post_id;
-        }
-        
-        return false;
-    }
-    
-    /**
-     * Gerar conteúdo para o post da contestação
-     */
-    private function generate_contestation_post_content($contestation) {
-        $content = '';
-        
-        // Informações básicas da contestação
-        $content .= '<div class="ql-contestation-info">';
-        $content .= '<h3>Informações da Contestação</h3>';
-        $content .= '<p><strong>Tipo:</strong> ' . $this->get_contestation_type_label($contestation->contestation_type) . '</p>';
-        $content .= '<p><strong>Urgência:</strong> ' . ucfirst($contestation->urgency_level) . '</p>';
-        $content .= '<p><strong>Alvo da Contestação:</strong> ' . esc_html($contestation->target_description) . '</p>';
-        $content .= '</div>';
-        
-        // Descrição da contestação
-        $content .= '<div class="ql-contestation-description">';
-        $content .= '<h3>Descrição</h3>';
-        $content .= '<p>' . nl2br(esc_html($contestation->description)) . '</p>';
-        $content .= '</div>';
-        
-        // Evidências se houver
-        if (!empty($contestation->evidence)) {
-            $content .= '<div class="ql-contestation-evidence">';
-            $content .= '<h3>Evidências</h3>';
-            $content .= '<p>' . nl2br(esc_html($contestation->evidence)) . '</p>';
-            $content .= '</div>';
-        }
-        
-        // Respostas existentes
-        $responses = $this->get_contestation_responses($contestation->id);
-        if (!empty($responses)) {
-            $content .= '<div class="ql-contestation-responses">';
-            $content .= '<h3>Respostas</h3>';
-            foreach ($responses as $response) {
-                $responder = get_userdata($response->responder_id);
-                $content .= '<div class="ql-response">';
-                $content .= '<h4>Resposta de ' . esc_html($responder->display_name) . ' (' . $response->responder_role . ')</h4>';
-                $content .= '<p><strong>Tipo:</strong> ' . $this->get_response_type_label($response->response_type) . '</p>';
-                $content .= '<p>' . nl2br(esc_html($response->content)) . '</p>';
-                if (!empty($response->proposed_actions)) {
-                    $content .= '<p><strong>Ações Propostas:</strong> ' . nl2br(esc_html($response->proposed_actions)) . '</p>';
-                }
-                $content .= '<p><small>Respondido em: ' . date_i18n(get_option('date_format') . ' ' . get_option('time_format'), strtotime($response->created_at)) . '</small></p>';
-                $content .= '</div>';
-            }
-            $content .= '</div>';
-        }
-        
-        // Instruções para votação
-        $content .= '<div class="ql-voting-instructions">';
-        $content .= '<h3>Participação na Resolução</h3>';
-        $content .= '<p>Esta contestação está aberta para avaliação da comunidade. Use o formulário abaixo para expressar sua posição:</p>';
-        $content .= '<ul>';
-        $content .= '<li><strong>Apoio à Contestação:</strong> Concordo que há uma questão válida que precisa ser abordada</li>';
-        $content .= '<li><strong>Apoio à Resposta:</strong> Considero a resposta dos responsáveis satisfatória</li>';
-        $content .= '<li><strong>Mediação Necessária:</strong> Acredito que é necessário um processo de mediação</li>';
-        $content .= '<li><strong>Informações Insuficientes:</strong> Preciso de mais informações para decidir</li>';
-        $content .= '</ul>';
-        $content .= '</div>';
-        
-        return $content;
-    }
-    
-    /**
-     * Criar formulário Ninja Forms para votação
-     */
-    private function create_voting_form($contestation_id, $post_id) {
-        // Verificar se Ninja Forms está disponível
-        if (!function_exists('Ninja_Forms')) {
-            return null;
-        }
-        
-        try {
-            // Criar formulário básico
-            $form_data = [
-                'title' => 'Votação - Contestação #' . $contestation_id,
-                'settings' => [
-                    'objectType' => 'Form',
-                    'editActive' => '',
-                    'title' => 'Votação - Contestação #' . $contestation_id,
-                    'created_date' => date('m/d/Y'),
-                    'modified_date' => date('m/d/Y'),
-                    'show_title' => '0',
-                    'clear_complete' => '1',
-                    'hide_complete' => '1',
-                    'logged_in' => '1'
-                ]
-            ];
-            
-            // Campos do formulário
-            $fields = [
-                [
-                    'objectType' => 'Field',
-                    'order' => 1,
-                    'type' => 'radio',
-                    'key' => 'vote_type',
-                    'label' => 'Sua Posição',
-                    'required' => '1',
-                    'options' => [
-                        ['label' => 'Apoio à Contestação', 'value' => 'support_contestation', 'calc' => ''],
-                        ['label' => 'Apoio à Resposta', 'value' => 'support_response', 'calc' => ''],
-                        ['label' => 'Mediação Necessária', 'value' => 'mediation_needed', 'calc' => ''],
-                        ['label' => 'Informações Insuficientes', 'value' => 'insufficient_info', 'calc' => '']
-                    ]
-                ],
-                [
-                    'objectType' => 'Field',
-                    'order' => 2,
-                    'type' => 'textarea',
-                    'key' => 'comment',
-                    'label' => 'Comentário (Opcional)',
-                    'required' => '0',
-                    'placeholder' => 'Explique sua posição (opcional)'
-                ],
-                [
-                    'objectType' => 'Field',
-                    'order' => 3,
-                    'type' => 'hidden',
-                    'key' => 'contestation_id',
-                    'default' => $contestation_id
-                ],
-                [
-                    'objectType' => 'Field',
-                    'order' => 4,
-                    'type' => 'submit',
-                    'key' => 'submit',
-                    'label' => 'Enviar Voto',
-                    'processing_label' => 'Enviando...'
-                ]
-            ];
-            
-            // Ações do formulário
-            $actions = [
-                [
-                    'objectType' => 'Action',
-                    'type' => 'save',
-                    'label' => 'Salvar Voto',
-                    'active' => '1'
-                ]
-            ];
-            
-            // Usar API do Ninja Forms para criar o formulário
-            $form_id = Ninja_Forms()->form()->save($form_data);
-            
-            if ($form_id) {
-                // Adicionar campos
-                foreach ($fields as $field_data) {
-                    $field_data['parent_id'] = $form_id;
-                    Ninja_Forms()->form($form_id)->field()->save($field_data);
-                }
-                
-                // Adicionar ações
-                foreach ($actions as $action_data) {
-                    $action_data['parent_id'] = $form_id;
-                    Ninja_Forms()->form($form_id)->action()->save($action_data);
-                }
-                
-                // Hook para processar submissões
-                add_action('ninja_forms_after_submission', [$this, 'process_voting_submission']);
-                
-                return $form_id;
-            }
-            
-        } catch (Exception $e) {
-            error_log('QL Contestations - Erro ao criar formulário: ' . $e->getMessage());
-        }
-        
-        return null;
-    }
-    
-    /**
-     * Processar submissão do formulário de votação
-     */
-    public function process_voting_submission($form_data) {
-        $form_settings = $form_data['settings'];
-        $form_fields = $form_data['fields'];
-        
-        // Verificar se é um formulário de contestação
-        $contestation_id = null;
-        $vote_type = null;
-        $comment = '';
-        
-        foreach ($form_fields as $field) {
-            if ($field['key'] === 'contestation_id') {
-                $contestation_id = intval($field['value']);
-            } elseif ($field['key'] === 'vote_type') {
-                $vote_type = sanitize_text_field($field['value']);
-            } elseif ($field['key'] === 'comment') {
-                $comment = sanitize_textarea_field($field['value']);
-            }
-        }
-        
-        if ($contestation_id && $vote_type) {
-            $this->submit_vote($contestation_id, $vote_type, $comment);
-        }
-    }
-    
-    /**
-     * Registrar voto em contestação
-     */
-    public function submit_vote($contestation_id, $vote_type, $comment = '', $voter_id = null) {
-        if (!$voter_id) {
-            $voter_id = get_current_user_id();
-        }
-        
-        // Verificar autorização
-        if (!$this->can_vote_on_contestation($voter_id, $contestation_id)) {
-            return new WP_Error('unauthorized', 'Não autorizado a votar nesta contestação');
-        }
-        
-        if (!in_array($vote_type, ['support_contestation', 'support_response', 'mediation_needed', 'insufficient_info'], true)) {
-            return new WP_Error('invalid_vote', 'Tipo de voto inválido');
-        }
-        
-        $contestation = $this->get_contestation($contestation_id);
-        if (!$contestation || !in_array($contestation->status, ['open', 'under_review', 'community_vote'], true)) {
-            return new WP_Error('voting_closed', 'Contestação não encontrada ou encerrada');
-        }
-        
-        global $wpdb;
-        $votes_table = $wpdb->prefix . 'ql_contestation_votes';
-        
-        // Calcular peso do voto
-        $vote_weight = $this->calculate_vote_weight($voter_id, $contestation_id);
-        
-        // Determinar contexto da instância
-        // 0 = sem contexto. NULL não serve: a chave UNIQUE ignora NULL e permitiria votos repetidos
-        $instance_context = intval($this->get_voter_instance_context($voter_id, $contestation_id));
-        
-        $vote_data = [
-            'contestation_id' => $contestation_id,
-            'voter_id' => $voter_id,
-            'vote_type' => $vote_type,
-            'comment' => $comment,
-            'vote_weight' => $vote_weight,
-            'instance_context' => $instance_context
-        ];
-        
-        // Verificar se já votou neste contexto
-        $existing_vote = $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM $votes_table WHERE contestation_id = %d AND voter_id = %d AND COALESCE(instance_context, 0) = %d",
-            $contestation_id, $voter_id, $instance_context
-        ));
-        
-        if ($existing_vote) {
-            // Atualizar voto existente
-            $result = $wpdb->update(
-                $votes_table,
-                $vote_data,
-                ['id' => $existing_vote]
-            );
-        } else {
-            // Criar novo voto
-            $result = $wpdb->insert($votes_table, $vote_data);
-        }
-        
-        if ($result !== false) {
-            // Verificar se a contestação deve mudar de status
-            $this->check_contestation_completion($contestation_id);
-            
-            do_action('ql_contestation_vote_submitted', $contestation_id, $voter_id, $vote_type);
-            
-            return true;
-        }
-        
-        return new WP_Error('db_error', 'Erro ao registrar voto');
-    }
-    
-    /**
-     * Verificar se contestação deve ser finalizada baseada nos votos
-     */
-    private function check_contestation_completion($contestation_id) {
-        global $wpdb;
-        
-        $contestation = $this->get_contestation($contestation_id);
-        if (!$contestation || $contestation->status !== 'community_vote') {
-            return;
-        }
-        
-        $votes_table = $wpdb->prefix . 'ql_contestation_votes';
-        
-        // Obter estatísticas dos votos
-        $vote_stats = $wpdb->get_results($wpdb->prepare("
-            SELECT vote_type, COUNT(*) as count, SUM(vote_weight) as total_weight
-            FROM $votes_table 
-            WHERE contestation_id = %d 
-            GROUP BY vote_type
-        ", $contestation_id));
-        
-        $total_votes = 0;
-        $total_weight = 0;
-        $stats = [];
-        
-        foreach ($vote_stats as $stat) {
-            $stats[$stat->vote_type] = [
-                'count' => intval($stat->count),
-                'weight' => floatval($stat->total_weight)
-            ];
-            $total_votes += $stat->count;
-            $total_weight += $stat->total_weight;
-        }
-        
-        // Critérios para conclusão (configuráveis)
-        $min_votes = 5; // Mínimo de votos
-        $consensus_threshold = 0.6; // 60% para consenso
-        
-        if ($total_votes >= $min_votes) {
-            $support_contestation = $stats['support_contestation']['weight'] ?? 0;
-            $support_response = $stats['support_response']['weight'] ?? 0;
-            
-            $contestation_ratio = $total_weight > 0 ? $support_contestation / $total_weight : 0;
-            $response_ratio = $total_weight > 0 ? $support_response / $total_weight : 0;
-            
-            if ($contestation_ratio >= $consensus_threshold) {
-                $this->resolve_contestation($contestation_id, 'contestation_upheld');
-            } elseif ($response_ratio >= $consensus_threshold) {
-                $this->resolve_contestation($contestation_id, 'contestation_dismissed');
-            } elseif ($total_votes >= 10) { // Após muitos votos sem consenso
-                $this->resolve_contestation($contestation_id, 'mediation_required');
-            }
-        }
-    }
-    
-    /**
-     * Resolver contestação com decisão final
-     */
-    public function resolve_contestation($contestation_id, $result, $rationale = '', $deciding_body = 'community') {
-        global $wpdb;
-        
-        $decisions_table = $wpdb->prefix . 'ql_contestation_decisions';
-        
-        $decision_data = [
-            'contestation_id' => $contestation_id,
-            'decision_type' => 'community_vote',
-            'result' => $result,
-            'deciding_body' => $deciding_body,
-            'rationale' => $rationale
-        ];
-        
-        $wpdb->insert($decisions_table, $decision_data);
-        $decision_id = $wpdb->insert_id;
-        
-        // Atualizar status da contestação
-        $new_status = ($result === 'mediation_required') ? 'under_review' : 'resolved';
-        $this->update_contestation_status($contestation_id, $new_status);
-        
-        // Executar ações baseadas na decisão
-        $this->implement_contestation_decision($contestation_id, $result);
-        
-        do_action('ql_contestation_resolved', $contestation_id, $result, $decision_id);
-        
-        return $decision_id;
-    }
-    
-    // Métodos auxiliares
-    
-    private function can_create_contestation($user_id, $data) {
-        // Verificar se usuário está logado
-        if (!$user_id) return false;
-        
-        // Verificar se tem direito de contestar o tipo de ação
-        return $this->has_contestation_rights($user_id, $data['target_type']);
-    }
-    
-    private function can_respond_to_contestation($user_id, $contestation_id) {
-        $contestation = $this->get_contestation($contestation_id);
-        if (!$contestation) return false;
-        
-        // Verificar se é responsável pela ação contestada
-        $authorities = json_decode($contestation->required_authorities, true) ?? [];
-        return in_array($user_id, $authorities) || current_user_can('manage_options');
-    }
-    
-    private function can_vote_on_contestation($user_id, $contestation_id) {
-        // Qualquer membro da comunidade pode votar
-        return $user_id > 0;
-    }
-    
-    private function calculate_deadlines($urgency) {
-        $hours_response = ['low' => 72, 'medium' => 48, 'high' => 24, 'critical' => 12];
-        $days_resolution = ['low' => 14, 'medium' => 7, 'high' => 3, 'critical' => 1];
-        
+    public static function get_reasons() {
         return [
-            'response' => date('Y-m-d H:i:s', strtotime('+' . $hours_response[$urgency] . ' hours')),
-            'resolution' => date('Y-m-d H:i:s', strtotime('+' . $days_resolution[$urgency] . ' days'))
+            'consensus_bypassed' => __('A ação exigia consulta prévia ou contraria um consenso', 'quilombo-lab'),
+            'procedure_violation' => __('Foi executada de maneira inadequada, imprudente ou negligente', 'quilombo-lab'),
+            'authority_exceeded' => __('Foi além da responsabilidade de quem a executou', 'quilombo-lab'),
+            'transparency_lack' => __('Faltou transparência ou o sigilo foi inadequado', 'quilombo-lab'),
+            'resource_misuse' => __('Uso inadequado de recursos', 'quilombo-lab'),
+            'conflict_interest' => __('Conflito de interesses', 'quilombo-lab'),
+            'discrimination' => __('Injustiça ou discriminação', 'quilombo-lab'),
+            'other' => __('Outro motivo', 'quilombo-lab')
         ];
     }
     
-    private function determine_affected_parties($target_type, $target_id) {
-        // Implementar lógica para determinar instâncias e autoridades afetadas
+    public static function get_urgencies() {
         return [
-            'instances' => [],
-            'authorities' => []
+            'low' => __('Baixa', 'quilombo-lab'),
+            'medium' => __('Média', 'quilombo-lab'),
+            'high' => __('Alta', 'quilombo-lab'),
+            'critical' => __('Crítica', 'quilombo-lab')
         ];
     }
     
-    private function get_contestation($id) {
-        global $wpdb;
-        return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}ql_contestations WHERE id = %d",
-            $id
-        ));
+    public static function get_response_types() {
+        return [
+            'explanation' => __('Explicação', 'quilombo-lab'),
+            'justification' => __('Justificativa', 'quilombo-lab'),
+            'correction' => __('Correção', 'quilombo-lab'),
+            'acknowledgment' => __('Reconhecimento', 'quilombo-lab'),
+            'rebuttal' => __('Refutação', 'quilombo-lab')
+        ];
     }
     
-    private function get_contestation_responses($contestation_id) {
+    public static function get_votes() {
+        return [
+            'support_contestation' => __('Apoio a contestação', 'quilombo-lab'),
+            'support_response' => __('Apoio a ação contestada ou a resposta', 'quilombo-lab'),
+            'mediation_needed' => __('É preciso mediação', 'quilombo-lab'),
+            'insufficient_info' => __('Faltam informações para decidir', 'quilombo-lab')
+        ];
+    }
+    
+    public static function get_result_label($result) {
+        $labels = [
+            'contestation_upheld' => __('A contestação foi acolhida', 'quilombo-lab'),
+            'contestation_dismissed' => __('A contestação não foi acolhida', 'quilombo-lab'),
+            'partial_resolution' => __('Quem contestou aceitou a resposta', 'quilombo-lab'),
+            'mediation_required' => __('Não houve maioria: é preciso mediação e uma nova resposta', 'quilombo-lab')
+        ];
+        return $labels[$result] ?? $result;
+    }
+    
+    // ----------------------------------------------------------------- Consultas
+    
+    public static function get($id) {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}ql_contestations WHERE id = %d", $id));
+    }
+    
+    /** As mais recentes que a pessoa atual pode ver, com as em andamento primeiro */
+    public static function get_list($limit = 100) {
+        global $wpdb;
+        return array_values(array_filter($wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}ql_contestations ORDER BY status IN ('open', 'under_review', 'community_vote') DESC, id DESC LIMIT %d", $limit
+        )), [self::class, 'can_view']));
+    }
+    
+    public static function get_responses($id) {
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}ql_contestation_responses WHERE contestation_id = %d ORDER BY created_at ASC",
-            $contestation_id
+            "SELECT r.*, u.display_name AS name FROM {$wpdb->prefix}ql_contestation_responses r LEFT JOIN {$wpdb->users} u ON u.ID = r.responder_id
+             WHERE r.contestation_id = %d ORDER BY r.id", $id
         ));
     }
     
-    private function update_contestation_status($contestation_id, $status) {
+    public static function get_decisions($id) {
         global $wpdb;
-        return $wpdb->update(
-            $wpdb->prefix . 'ql_contestations',
-            ['status' => $status, 'updated_at' => current_time('mysql')],
-            ['id' => $contestation_id]
+        return $wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->prefix}ql_contestation_decisions WHERE contestation_id = %d ORDER BY id", $id));
+    }
+    
+    private static function get_metadata($contestation) {
+        return json_decode((string) $contestation->metadata, true) ?: [];
+    }
+    
+    // --------------------------------------------------------- O que se contesta
+    
+    /**
+     * Ações que a pessoa atual pode contestar: "tipo:número" => nome, por grupo. São as dos projetos e instâncias de que participa
+     */
+    public static function get_target_options() {
+        global $wpdb;
+        $decisions = $resources = $actions = $duties = [];
+        foreach ($wpdb->get_results("SELECT id, name FROM {$wpdb->prefix}ql_projects WHERE status <> 'archived' ORDER BY is_coletivo DESC, name") as $project) {
+            if (QL_Project::current_user_is_member($project->id)) {
+                $decisions["project_decision:{$project->id}"] = $project->name;
+                $resources["resource_allocation:{$project->id}"] = $project->name;
+            }
+        }
+        foreach ($wpdb->get_results("SELECT id, name, type, project_id FROM {$wpdb->prefix}ql_instances WHERE status NOT IN ('archived', 'deleted') ORDER BY type, name") as $instance) {
+            if (self::is_participant((int) $instance->project_id, (int) $instance->id)) {
+                $actions["instance_action:{$instance->id}"] = QL_Instances::INSTANCE_TYPES[$instance->type]['label'] . ': ' . $instance->name;
+            }
+        }
+        foreach (QL_Responsibility_System::get_active(null) as $item) {
+            if (self::is_participant(self::get_duty_project($item), (int) $item->assignee_id)) {
+                $duties["responsibility_action:{$item->id}"] = QL_Responsibility_System::RESPONSIBILITIES[$item->responsibility_key]['label'] . ': ' . $item->instance_name;
+            }
+        }
+        return array_filter([
+            __('Decisão de um projeto', 'quilombo-lab') => $decisions,
+            __('Uso de recursos de um projeto', 'quilombo-lab') => $resources,
+            __('Ação de uma instância', 'quilombo-lab') => $actions,
+            __('Exercício de uma responsabilidade', 'quilombo-lab') => $duties
+        ]);
+    }
+    
+    /** A responsabilidade do coletivo diz respeito ao Projeto do Coletivo */
+    private static function get_duty_project($item) {
+        return $item->context_type === 'project' ? (int) $item->context_id : (int) (QL_Public::get_collective_project()['id'] ?? 0);
+    }
+    
+    private static function is_participant($project_id, $instance_id = 0) {
+        return ($project_id && QL_Project::current_user_is_member($project_id))
+            || ($instance_id && isset(QL_Responsibility_System::get_people($instance_id)[get_current_user_id()]));
+    }
+    
+    /** @return array project_id, instance_id e authorities: quem responde pela ação */
+    private static function resolve_target($type, $id) {
+        global $wpdb;
+        $project_id = $instance_id = 0;
+        $people = [];
+        if ($type === 'responsibility_action') {
+            $item = array_column(QL_Responsibility_System::get_active(null), null, 'id')[$id] ?? null;
+            if ($item) {
+                $project_id = self::get_duty_project($item);
+                $instance_id = (int) $item->assignee_id;
+                $members = QL_Responsibility_System::get_people($instance_id);
+                $people = array_keys(array_filter($members, fn($person) => in_array($item->responsibility_key, $person->roles, true)) ?: $members);
+            }
+        } elseif ($type === 'instance_action') {
+            $instance_id = $id;
+            $project_id = (int) $wpdb->get_var($wpdb->prepare("SELECT project_id FROM {$wpdb->prefix}ql_instances WHERE id = %d", $id));
+            // Em uma instância encerrada, responde quem participou dela
+            $people = array_keys(QL_Responsibility_System::get_people($id)) ?: array_column(QL_Instances::get_instance()->get_instance_members($id), 'user_id');
+        } else {
+            $project_id = $id;
+            $people = QL_Scope::get_people_with($type === 'resource_allocation' ? ['gestao'] : ['orientacao', 'documentacao', 'gestao'], $id);
+        }
+        $author = [get_current_user_id()];
+        $people = array_diff(array_map('intval', $people), $author);
+        // Sem mais ninguém que responda, a administração do site
+        $people = $people ?: array_diff(array_map('intval', get_users(['role' => 'administrator', 'fields' => 'ID'])), $author);
+        return ['project_id' => $project_id, 'instance_id' => $instance_id, 'authorities' => array_values(array_unique($people))];
+    }
+    
+    // ------------------------------------------------------------------ Quem pode
+    
+    private static function get_authorities($contestation) {
+        return array_map('intval', json_decode((string) $contestation->required_authorities, true) ?: []);
+    }
+    
+    /** Projeto fechado: só quem participa dele, quem contestou e quem responde */
+    public static function can_view($contestation) {
+        return self::is_public($contestation) || self::is_involved($contestation);
+    }
+    
+    public static function is_public($contestation) {
+        $metadata = self::get_metadata($contestation);
+        $project_id = (int) ($metadata['project_id'] ?? 0);
+        return !empty($metadata['public']) && (!$project_id || QL_Participation::is_project_public($project_id));
+    }
+    
+    public static function is_involved($contestation) {
+        $user_id = get_current_user_id();
+        $metadata = self::get_metadata($contestation);
+        return $user_id && !QL_User_Sync::is_inactive($user_id) && ((int) $contestation->author_id === $user_id || current_user_can('manage_options')
+            || in_array($user_id, self::get_authorities($contestation), true)
+            || self::is_participant((int) ($metadata['project_id'] ?? 0), (int) ($metadata['instance_id'] ?? 0)));
+    }
+    
+    /** Quem contesta não responde à própria contestação */
+    public static function can_respond($contestation) {
+        $user_id = get_current_user_id();
+        return $user_id && in_array($contestation->status, ['open', 'under_review'], true) && (int) $contestation->author_id !== $user_id
+            && !QL_User_Sync::is_inactive($user_id)
+            && (in_array($user_id, self::get_authorities($contestation), true) || current_user_can('manage_options'));
+    }
+    
+    public static function can_review($contestation) {
+        return $contestation->status === 'under_review' && (int) $contestation->author_id === get_current_user_id() && self::has_new_response($contestation->id);
+    }
+    
+    public static function can_vote($contestation) {
+        return $contestation->status === 'community_vote' && self::is_involved($contestation);
+    }
+    
+    /** Há resposta depois da última decisão? Depois de uma votação sem maioria, é preciso responder de novo */
+    private static function has_new_response($id) {
+        $responses = self::get_responses($id);
+        $decisions = self::get_decisions($id);
+        return $responses && (!$decisions || end($responses)->created_at > end($decisions)->created_at);
+    }
+    
+    // ------------------------------------------------------------------- Etapas
+    
+    /**
+     * @param array $data target ("tipo:número"), target_description, contestation_type, title, description, evidence, urgency_level e public
+     * @return int|WP_Error
+     */
+    public static function create($data) {
+        global $wpdb;
+        
+        $user_id = get_current_user_id();
+        if (!$user_id || QL_User_Sync::is_inactive($user_id)) {
+            return new WP_Error('unauthorized', __('Entre com a sua conta para contestar', 'quilombo-lab'));
+        }
+        $target = (string) ($data['target'] ?? '');
+        if (!array_filter(self::get_target_options(), fn($options) => isset($options[$target]))) {
+            return new WP_Error('invalid_target', __('Escolha uma ação de um projeto ou instância de que você participa', 'quilombo-lab'));
+        }
+        [$type, $target_id] = explode(':', $target);
+        
+        $title = mb_substr(sanitize_text_field($data['title'] ?? ''), 0, 200);
+        $action = sanitize_textarea_field($data['target_description'] ?? '');
+        $description = sanitize_textarea_field($data['description'] ?? '');
+        if ($title === '' || $action === '' || $description === '') {
+            return new WP_Error('missing_field', __('Preencha o título, a ação contestada e os motivos', 'quilombo-lab'));
+        }
+        if (!isset(self::get_reasons()[$data['contestation_type'] ?? ''])) {
+            return new WP_Error('invalid_type', __('Escolha o tipo de motivo', 'quilombo-lab'));
+        }
+        $urgency = isset(self::get_urgencies()[$data['urgency_level'] ?? '']) ? $data['urgency_level'] : 'medium';
+        $resolved = self::resolve_target($type, (int) $target_id);
+        
+        $row = [
+            'target_type' => $type,
+            'target_id' => (int) $target_id,
+            'target_description' => $action,
+            'contestation_type' => $data['contestation_type'],
+            'title' => $title,
+            'description' => $description,
+            'evidence' => sanitize_textarea_field($data['evidence'] ?? ''),
+            'author_id' => $user_id,
+            'status' => 'open',
+            'urgency_level' => $urgency,
+            'affected_instances' => wp_json_encode(array_values(array_filter([$resolved['instance_id']]))),
+            'required_authorities' => wp_json_encode($resolved['authorities']),
+            'deadline_response' => self::get_deadline('response', $urgency),
+            'deadline_resolution' => self::get_deadline('resolution', $urgency),
+            'metadata' => wp_json_encode(['project_id' => $resolved['project_id'], 'instance_id' => $resolved['instance_id'], 'public' => !empty($data['public'])]),
+            'created_at' => current_time('mysql'),
+            'updated_at' => current_time('mysql')
+        ];
+        if (!$wpdb->insert($wpdb->prefix . 'ql_contestations', $row)) {
+            return new WP_Error('db_error', __('Não foi possível gravar a contestação', 'quilombo-lab'));
+        }
+        
+        $id = (int) $wpdb->insert_id;
+        $contestation = self::get($id);
+        if (self::is_public($contestation)) {
+            $post_id = QL_Participation::create_post('contestation', $id, sprintf(__('Contestação: %s', 'quilombo-lab'), $title), [$action, $description], $user_id);
+            if ($post_id) {
+                $wpdb->update($wpdb->prefix . 'ql_contestations', ['post_id' => $post_id], ['id' => $id]);
+            }
+        }
+        self::notify($contestation, 'open', $resolved['authorities'], __('Responda à contestação: %s', 'quilombo-lab'), $contestation->deadline_response);
+        do_action('ql_contestation_created', $id, $row);
+        return $id;
+    }
+    
+    /** Prazos em horas, conforme a urgência */
+    private static function get_deadline($kind, $urgency) {
+        $hours = [
+            'response' => ['low' => 72, 'medium' => 48, 'high' => 24, 'critical' => 12],
+            'resolution' => ['low' => 336, 'medium' => 168, 'high' => 72, 'critical' => 24]
+        ];
+        return current_datetime()->modify('+' . ($hours[$kind][$urgency] ?? $hours[$kind]['medium']) . ' hours')->format('Y-m-d H:i:s');
+    }
+    
+    /** @return true|WP_Error */
+    public static function respond($id, $data) {
+        global $wpdb;
+        $contestation = self::get($id);
+        if (!$contestation || !self::can_respond($contestation)) {
+            return new WP_Error('unauthorized', __('Você não pode responder a esta contestação agora', 'quilombo-lab'));
+        }
+        $content = sanitize_textarea_field($data['content'] ?? '');
+        if ($content === '') {
+            return new WP_Error('missing_field', __('Escreva a resposta', 'quilombo-lab'));
+        }
+        if (!$wpdb->insert($wpdb->prefix . 'ql_contestation_responses', [
+            'contestation_id' => $id,
+            'responder_id' => get_current_user_id(),
+            'responder_role' => in_array(get_current_user_id(), self::get_authorities($contestation), true)
+                ? __('Responsável pela ação', 'quilombo-lab') : __('Administração', 'quilombo-lab'),
+            'response_type' => isset(self::get_response_types()[$data['response_type'] ?? '']) ? $data['response_type'] : 'explanation',
+            'content' => $content,
+            'proposed_actions' => sanitize_textarea_field($data['proposed_actions'] ?? ''),
+            'created_at' => current_time('mysql')
+        ])) {
+            return new WP_Error('db_error', __('Não foi possível gravar a resposta', 'quilombo-lab'));
+        }
+        $response_id = (int) $wpdb->insert_id;
+        // Quem contestou tem um prazo inteiro para analisar
+        self::update($id, ['status' => 'under_review', 'deadline_resolution' => self::get_deadline('resolution', $contestation->urgency_level)]);
+        $contestation = self::get($id);
+        self::notify($contestation, "response:$response_id", [$contestation->author_id],
+            __('Sua contestação foi respondida. Aceite a resposta ou leve à votação: %s', 'quilombo-lab'), $contestation->deadline_resolution);
+        do_action('ql_contestation_response_created', $id, $response_id);
+        return true;
+    }
+    
+    /** Quem contestou aceita a resposta ou leva a questão à votação */
+    public static function review($id, $accept) {
+        global $wpdb;
+        $contestation = self::get($id);
+        if (!$contestation || !self::can_review($contestation)) {
+            return new WP_Error('unauthorized', __('Só quem contestou analisa a resposta, enquanto ela está em análise', 'quilombo-lab'));
+        }
+        if (!$accept) {
+            self::open_vote($contestation);
+            return true;
+        }
+        $responses = self::get_responses($id);
+        $wpdb->update($wpdb->prefix . 'ql_contestation_responses', ['is_satisfactory' => 1], ['id' => end($responses)->id]);
+        self::resolve($contestation, 'partial_resolution', 'consensus', wp_get_current_user()->display_name);
+        return true;
+    }
+    
+    private static function open_vote($contestation) {
+        $id = (int) $contestation->id;
+        $metadata = self::get_metadata($contestation);
+        $metadata['vote_started_at'] = current_time('mysql');
+        if (!self::update($id, [
+            'status' => 'community_vote', 'metadata' => wp_json_encode($metadata),
+            'deadline_resolution' => self::get_deadline('resolution', $contestation->urgency_level)
+        ], $contestation->status)) {
+            return;
+        }
+        $contestation = self::get($id);
+        // Os mesmos que podem votar (ver is_involved)
+        $people = array_merge([$contestation->author_id], self::get_authorities($contestation),
+            empty($metadata['project_id']) ? [] : array_column(QL_Project::get_instance()->get_project_members($metadata['project_id']), 'user_id'),
+            empty($metadata['instance_id']) ? [] : array_keys(QL_Responsibility_System::get_people($metadata['instance_id'])));
+        self::notify($contestation, 'vote:' . strtotime($metadata['vote_started_at']), $people, __('Vote na contestação: %s', 'quilombo-lab'), $contestation->deadline_resolution);
+    }
+    
+    /** @return true|WP_Error */
+    public static function vote($id, $vote, $comment = '') {
+        global $wpdb;
+        $contestation = self::get($id);
+        if (!$contestation || $contestation->status !== 'community_vote' || $contestation->deadline_resolution < current_time('mysql')) {
+            return new WP_Error('closed', __('Esta contestação não está em votação', 'quilombo-lab'));
+        }
+        if (!self::can_vote($contestation)) {
+            return new WP_Error('unauthorized', __('Só vota quem participa do projeto ou da instância', 'quilombo-lab'));
+        }
+        if (!isset(self::get_votes()[$vote])) {
+            return new WP_Error('invalid_vote', __('Escolha a sua posição', 'quilombo-lab'));
+        }
+        // instance_context 0: um voto por pessoa. NULL escaparia da chave única
+        if ($wpdb->query($wpdb->prepare(
+            "INSERT INTO {$wpdb->prefix}ql_contestation_votes (contestation_id, voter_id, vote_type, comment, vote_weight, instance_context, created_at)
+             VALUES (%d, %d, %s, %s, 1, 0, %s)
+             ON DUPLICATE KEY UPDATE vote_type = VALUES(vote_type), comment = VALUES(comment), created_at = VALUES(created_at)",
+            $id, get_current_user_id(), $vote, sanitize_textarea_field($comment), current_time('mysql')
+        )) === false) {
+            return new WP_Error('db_error', __('Não foi possível registrar o voto', 'quilombo-lab'));
+        }
+        do_action('ql_contestation_vote_submitted', $id, get_current_user_id(), $vote);
+        self::count_votes($contestation, false);
+        return true;
+    }
+    
+    /** Votos da votação atual: depois de uma mediação, a contagem recomeça */
+    private static function votes_where($contestation) {
+        global $wpdb;
+        return $wpdb->prepare('contestation_id = %d AND created_at >= %s', $contestation->id, self::get_metadata($contestation)['vote_started_at'] ?? '1970-01-01');
+    }
+    
+    /** @return array votos por posição */
+    public static function get_results($contestation) {
+        global $wpdb;
+        $votes = array_fill_keys(array_keys(self::get_votes()), 0);
+        foreach ($wpdb->get_results(
+            "SELECT vote_type, COUNT(*) AS n FROM {$wpdb->prefix}ql_contestation_votes WHERE " . self::votes_where($contestation) . ' GROUP BY vote_type'
+        ) as $row) {
+            $votes[$row->vote_type] = (int) $row->n;
+        }
+        return $votes;
+    }
+    
+    public static function get_vote_of($contestation, $user_id) {
+        global $wpdb;
+        return $user_id ? $wpdb->get_row(
+            "SELECT * FROM {$wpdb->prefix}ql_contestation_votes WHERE " . self::votes_where($contestation) . ' AND voter_id = ' . (int) $user_id . ' ORDER BY id DESC LIMIT 1'
+        ) : null;
+    }
+    
+    public static function get_comments($contestation) {
+        global $wpdb;
+        return $wpdb->get_results(
+            "SELECT v.*, v.vote_type AS vote, u.display_name AS name
+             FROM {$wpdb->prefix}ql_contestation_votes v LEFT JOIN {$wpdb->users} u ON u.ID = v.voter_id
+             WHERE v." . self::votes_where($contestation) . " AND v.comment <> '' ORDER BY v.created_at"
         );
     }
     
-    // Métodos AJAX
-    
-    public function ajax_create_contestation() {
-        check_ajax_referer('ql_create_contestation', 'nonce');
-        
-        $data = [
-            'target_type' => sanitize_text_field($_POST['target_type']),
-            'target_id' => intval($_POST['target_id']),
-            'target_description' => sanitize_textarea_field($_POST['target_description']),
-            'contestation_type' => sanitize_text_field($_POST['contestation_type']),
-            'title' => sanitize_text_field($_POST['title']),
-            'description' => sanitize_textarea_field($_POST['description']),
-            'evidence' => sanitize_textarea_field($_POST['evidence'] ?? ''),
-            'urgency_level' => sanitize_text_field($_POST['urgency_level'] ?? 'medium'),
-            'create_public_post' => !empty($_POST['create_public_post'])
-        ];
-        
-        $result = $this->create_contestation($data);
-        
-        if (is_wp_error($result)) {
-            wp_send_json_error($result->get_error_message());
+    /** Decidir com maioria clara ou, no prazo, com os votos que houver */
+    private static function count_votes($contestation, $deadline) {
+        $votes = self::get_results($contestation);
+        $total = array_sum($votes);
+        if ($total < self::MIN_VOTES && !$deadline) {
+            return;
         }
-        
-        wp_send_json_success(['contestation_id' => $result, 'message' => 'Contestação criada com sucesso']);
-    }
-    
-    public function ajax_respond_contestation() {
-        check_ajax_referer('ql_respond_contestation', 'nonce');
-        
-        $contestation_id = intval($_POST['contestation_id']);
-        $response_data = [
-            'responder_role' => sanitize_text_field($_POST['responder_role']),
-            'response_type' => sanitize_text_field($_POST['response_type']),
-            'content' => sanitize_textarea_field($_POST['content']),
-            'proposed_actions' => sanitize_textarea_field($_POST['proposed_actions'] ?? ''),
-            'evidence' => sanitize_textarea_field($_POST['evidence'] ?? '')
-        ];
-        
-        $result = $this->respond_to_contestation($contestation_id, $response_data);
-        
-        if (is_wp_error($result)) {
-            wp_send_json_error($result->get_error_message());
+        if (!$total) {
+            self::expire($contestation);
+            return;
         }
-        
-        wp_send_json_success(['response_id' => $result, 'message' => 'Resposta enviada com sucesso']);
-    }
-    
-    public function ajax_vote_contestation() {
-        check_ajax_referer('ql_vote_contestation', 'nonce');
-        
-        $contestation_id = intval($_POST['contestation_id']);
-        $vote_type = sanitize_text_field($_POST['vote_type']);
-        $comment = sanitize_textarea_field($_POST['comment'] ?? '');
-        
-        $result = $this->submit_vote($contestation_id, $vote_type, $comment);
-        
-        if (is_wp_error($result)) {
-            wp_send_json_error($result->get_error_message());
+        foreach (['support_contestation' => 'contestation_upheld', 'support_response' => 'contestation_dismissed'] as $vote => $result) {
+            if ($votes[$vote] / $total * 100 >= self::MAJORITY) {
+                self::resolve($contestation, $result, 'community_vote', __('Votação', 'quilombo-lab'));
+                return;
+            }
         }
-        
-        wp_send_json_success(['message' => 'Voto registrado com sucesso']);
-    }
-    
-    // Métodos de integração com GC
-    
-    public function integrate_with_gc_contestations() {
-        // Implementar sincronização com sistema GC
-        if (class_exists('GC_Contestacao')) {
-            // Lógica de integração
+        if ($deadline || $total >= self::MEDIATION_VOTES) {
+            self::resolve($contestation, 'mediation_required', 'community_vote', __('Votação', 'quilombo-lab'));
         }
     }
     
-    // Métodos auxiliares para labels e formatação
-    
-    private function get_contestation_type_label($type) {
-        $labels = [
-            'procedure_violation' => 'Violação de Procedimento',
-            'authority_exceeded' => 'Autoridade Excedida',
-            'consensus_bypassed' => 'Consenso Ignorado',
-            'transparency_lack' => 'Falta de Transparência',
-            'resource_misuse' => 'Uso Inadequado de Recursos',
-            'conflict_interest' => 'Conflito de Interesses',
-            'discrimination' => 'Discriminação',
-            'other' => 'Outro'
-        ];
-        return $labels[$type] ?? $type;
+    private static function resolve($contestation, $result, $decision_type, $deciding_body) {
+        global $wpdb;
+        $id = (int) $contestation->id;
+        $changes = ['status' => 'resolved'];
+        if ($result === 'mediation_required') {
+            $changes = ['status' => 'under_review', 'deadline_resolution' => self::get_deadline('resolution', $contestation->urgency_level)];
+        }
+        // Só um processo decide
+        if (!self::update($id, $changes, $contestation->status)) {
+            return;
+        }
+        $wpdb->insert($wpdb->prefix . 'ql_contestation_decisions', [
+            'contestation_id' => $id, 'decision_type' => $decision_type, 'result' => $result, 'deciding_body' => $deciding_body,
+            'rationale' => self::get_result_label($result), 'created_at' => current_time('mysql')
+        ]);
+        $decision_id = (int) $wpdb->insert_id;
+        self::notify(self::get($id), "decision:$decision_id", array_merge([$contestation->author_id], self::get_authorities($contestation)),
+            self::get_result_label($result) . ': %s');
+        do_action('ql_contestation_resolved', $id, $result, $decision_id);
     }
     
-    private function get_response_type_label($type) {
-        $labels = [
-            'explanation' => 'Explicação',
-            'justification' => 'Justificativa',
-            'correction' => 'Correção',
-            'acknowledgment' => 'Reconhecimento',
-            'rebuttal' => 'Refutação'
-        ];
-        return $labels[$type] ?? $type;
+    private static function expire($contestation) {
+        if (self::update($contestation->id, ['status' => 'expired'], $contestation->status)) {
+            self::notify(self::get($contestation->id), 'expired', array_merge([$contestation->author_id], self::get_authorities($contestation)),
+                __('Contestação encerrada sem decisão: %s', 'quilombo-lab'));
+        }
     }
     
-    // Métodos placeholders para implementação futura
-    
-    private function has_contestation_rights($user_id, $target_type) {
-        return true; // Implementar lógica específica
+    /** @param string|null $from só se ainda estiver nesta etapa */
+    private static function update($id, $changes, $from = null) {
+        global $wpdb;
+        return $wpdb->update($wpdb->prefix . 'ql_contestations', $changes + ['updated_at' => current_time('mysql')],
+            ['id' => (int) $id] + ($from === null ? [] : ['status' => $from]));
     }
     
-    private function calculate_vote_weight($user_id, $contestation_id) {
-        return 1.0; // Implementar lógica de peso baseada em instância/papel
+    private static function notify($contestation, $event, $people, $subject, $deadline = '') {
+        $text = sprintf(__('Ação contestada: %s', 'quilombo-lab'), wp_html_excerpt($contestation->target_description, 600, '…'));
+        if ($deadline) {
+            $text .= "\n\n" . sprintf(__('Prazo: %s', 'quilombo-lab'), mysql2date('d/m/Y H:i', $deadline));
+        }
+        QL_Notifications::add('participation', "contestation:{$contestation->id}:$event", $people,
+            sprintf($subject, $contestation->title), $text, QL_Participation::get_url('contestation', $contestation->id));
     }
     
-    private function get_voter_instance_context($user_id, $contestation_id) {
-        return null; // Implementar lógica de contexto de instância
-    }
-    
-    private function get_project_category($target_type, $target_id) {
-        return null; // Implementar lógica para determinar categoria
-    }
-    
-    private function notify_contestation_parties($contestation_id, $affected_data) {
-        // Implementar notificações
-    }
-    
-    private function notify_contestation_response($contestation_id, $response_id) {
-        // Implementar notificações de resposta
-    }
-    
-    private function implement_contestation_decision($contestation_id, $result) {
-        // Implementar execução das decisões
+    /** O que acontece quando cada prazo passa */
+    public static function process_deadlines() {
+        global $wpdb;
+        $now = current_time('mysql');
+        foreach ($wpdb->get_results("SELECT * FROM {$wpdb->prefix}ql_contestations WHERE status IN ('open', 'under_review', 'community_vote')") as $contestation) {
+            if ($contestation->status === 'open') {
+                if ($contestation->deadline_response && $contestation->deadline_response < $now) {
+                    self::open_vote($contestation);
+                }
+            } elseif (!$contestation->deadline_resolution || $contestation->deadline_resolution >= $now) {
+                continue;
+            } elseif ($contestation->status === 'community_vote') {
+                self::count_votes($contestation, true);
+            } elseif (self::has_new_response($contestation->id)) {
+                self::resolve($contestation, 'partial_resolution', 'automatic', __('Prazo de análise encerrado', 'quilombo-lab'));
+            } else {
+                self::expire($contestation);
+            }
+        }
     }
 }

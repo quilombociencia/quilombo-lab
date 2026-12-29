@@ -364,6 +364,8 @@ class QL_Moodle_Installer {
                 <button class="button"><?php echo ($state['status'] ?? '') === 'done' ? esc_html__('Verificar de novo', 'quilombo-lab') : esc_html__('Instalar no Moodle', 'quilombo-lab'); ?></button>
             </form>
             <?php QL_Moodle_Notices::get_instance()->render(); ?>
+            <?php QL_Notifications::get_instance()->render(); ?>
+            <?php QL_Documents::render_status(); ?>
         </div>
         <?php
     }

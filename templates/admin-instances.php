@@ -93,7 +93,8 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
             </div>
             
             <?php 
-            $nucleos_disponiveis = array_filter($hierarchy, function($i) { return $i->type === 'nucleo'; });
+            $all_instances = QL_Instances::flatten_hierarchy($hierarchy); // o topo da hierarquia não tem as que fazem parte de outras
+            $nucleos_disponiveis = array_filter($all_instances, function($i) { return $i->type === 'nucleo'; });
             if (!empty($nucleos_disponiveis) && current_user_can('ql_manage_resources')): 
             ?>
                 <div class="ql-community-form">
@@ -222,7 +223,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
         
         <!-- Criação de Comunidades a partir de Núcleos -->
         <?php 
-        $nucleos = array_filter($hierarchy, function($i) { return $i->type === 'nucleo'; });
+        $nucleos = array_filter($all_instances, function($i) { return $i->type === 'nucleo'; });
         if (!empty($nucleos)):
         ?>
         <div class="ql-community-creation">
@@ -339,7 +340,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
             
             <div class="ql-stats-grid">
                 <?php foreach ($instance_types as $type_key => $type_data): 
-                    $instances_of_type = array_filter($hierarchy, function($i) use ($type_key) { 
+                    $instances_of_type = array_filter($all_instances, function($i) use ($type_key) { 
                         return $i->type === $type_key; 
                     });
                     $count = count($instances_of_type);
@@ -373,27 +374,30 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
             
             <?php
             // Calcular estado atual do coletivo
-            $nucleos_ativos = count(array_filter($hierarchy, function($i) { 
-                return $i->type === 'nucleo' && $i->status === 'active'; 
+            $nucleos_ativos = count(array_filter($all_instances, function($i) { 
+                return $i->type === 'nucleo' && QL_Instances::is_active_status($i->status); 
             }));
-            $circulos_ativos = count(array_filter($hierarchy, function($i) { 
-                return $i->type === 'circulo' && $i->status === 'active'; 
+            $circulos_ativos = count(array_filter($all_instances, function($i) { 
+                return $i->type === 'circulo' && QL_Instances::is_active_status($i->status); 
             }));
-            $assembleias_ativas = array_filter($hierarchy, function($i) { 
+            $assembleias_ativas = array_filter($all_instances, function($i) { 
                 return $i->type === 'assembleia' && $i->status === 'active'; 
             });
             
             // Determinar modo atual baseado nas regras organizativas do Quilombo Ciência
             $current_mode = 'inactive'; // Modo padrão inicial
             
-            // Identificar o coletivo através da trilha 01 (trilha do coletivo)
-            $coletivo_instances = array_filter($hierarchy, function($i) { 
-                return $i->type === 'coletivo' || (isset($i->trilha_id) && $i->trilha_id == 1); 
+            // O coletivo é uma instância desse tipo ou o projeto marcado como coletivo (trilha 01)
+            $coletivo_project = QL_Project::get_instance()->get_coletivo();
+            $coletivo_project_id = $coletivo_project ? (int) $coletivo_project->id : 0;
+            $coletivo_instances = array_filter($all_instances, function($i) { 
+                return $i->type === 'coletivo'; 
             });
             
             // Verificar círculos da trilha do coletivo (trilha 01)
-            $circulos_coletivo = array_filter($hierarchy, function($i) { 
-                return $i->type === 'circulo' && (isset($i->trilha_id) && $i->trilha_id == 1) && $i->status === 'active'; 
+            $circulos_coletivo = array_filter($all_instances, function($i) use ($coletivo_project_id) { 
+                return $i->type === 'circulo' && $coletivo_project_id && (int) $i->project_id === $coletivo_project_id
+                    && QL_Instances::is_active_status($i->status); 
             });
             
             // No modelo descentralizado, cada responsabilidade está com ao menos uma instância
@@ -406,7 +410,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                 $current_mode = 'assembly';
             } 
             // Verificar se atende aos requisitos para modo descentralizado
-            elseif ($nucleos_ativos >= 1 && $circulos_ativos >= 3 && $responsibilities_assigned) {
+            elseif (count($circulos_coletivo) >= 1 && $nucleos_ativos >= 1 && $circulos_ativos >= 3 && $responsibilities_assigned) {
                 $current_mode = 'decentralized';
             }
             // Caso contrário, permanece inativo
@@ -425,7 +429,7 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                     </h3>
                     
                     <div class="ql-status-details">
-                        <p><strong>Coletivo:</strong> <?php echo count($coletivo_instances) > 0 ? 'Quilombo Ciência identificado' : 'Não identificado'; ?></p>
+                        <p><strong>Coletivo:</strong> <?php echo $coletivo_instances || $coletivo_project_id ? 'Quilombo Ciência identificado' : 'Não identificado'; ?></p>
                         <p><strong>Círculos na trilha do coletivo:</strong> <?php echo count($circulos_coletivo); ?></p>
                         <p><strong>Núcleos ativos:</strong> <?php echo $nucleos_ativos; ?></p>
                         <p><strong>Círculos ativos (total):</strong> <?php echo $circulos_ativos; ?></p>
@@ -552,15 +556,15 @@ if (isset($_POST['create_community']) && current_user_can('ql_manage_resources')
                             </div>
                             <div class="ql-legend-item">
                                 <span class="ql-legend-line" style="background: #3498db; height: 2px; width: 20px; display: inline-block;"></span>
-                                <span>Projeto/Trilha</span>
+                                <span>Entre círculos e núcleos</span>
                             </div>
                             <div class="ql-legend-item">
                                 <span class="ql-legend-line" style="background: #27ae60; height: 2px; width: 20px; display: inline-block;"></span>
                                 <span>Território</span>
                             </div>
                             <div class="ql-legend-item">
-                                <span class="ql-legend-line" style="background: #f39c12; height: 2px; width: 20px; display: inline-block; border-top: 2px dashed #f39c12;"></span>
-                                <span>Gestão</span>
+                                <span class="ql-legend-line" style="background: #34495e; height: 2px; width: 20px; display: inline-block;"></span>
+                                <span>Pessoas em comum (Inativo) ou convergência (Assembleia)</span>
                             </div>
                         </div>
                     </div>
@@ -1401,6 +1405,8 @@ const qlInstancesNonce = '<?php echo wp_create_nonce("ql_admin_nonce"); ?>';
 
 // Dados das instâncias para o JavaScript usar
 const qlInstancesData = <?php echo json_encode(array_values($hierarchy)); ?>;
+const qlParentLinks = <?php echo json_encode(QL_Governance_Modes::get_instance()->get_parent_links()); ?>;
+const qlSharedMemberLinks = <?php echo json_encode(QL_Governance_Modes::get_instance()->get_shared_member_links()); ?>;
 const qlInstanceTypes = <?php echo json_encode($instance_types); ?>;
 const qlCurrentMode = '<?php echo $current_mode; ?>';
 const qlColetivoInfo = {
@@ -1769,15 +1775,16 @@ function generateGraphData(mode) {
     
     if (realInstances && realInstances.length > 0) {
         // Usar dados reais das instâncias
-        nodes = realInstances.map(instance => ({
+        // A lista vem em árvore: incluir também as instâncias que fazem parte de outras
+        const flatten = list => list.flatMap(instance => [instance, ...flatten(instance.children || [])]);
+        nodes = flatten(realInstances).map(instance => ({
             id: instance.id,
             label: instance.name,
             group: instance.type,
             level: getInstanceLevel(instance.type),
             members: instance.member_count || 0,
             status: instance.status,
-            trilha_id: instance.trilha_id || null,
-            is_coletivo_circle: instance.type === 'circulo' && instance.trilha_id === 1
+            is_coletivo_circle: !!coletivoInfo && coletivoInfo.circulos_coletivo.some(c => c.id === instance.id)
         }));
         
         // Adicionar coletivo se identificado via trilha 01
@@ -1788,9 +1795,8 @@ function generateGraphData(mode) {
                 label: 'Quilombo Ciência',
                 group: 'coletivo',
                 level: 4,
-                members: coletivoInfo.circulos_coletivo.reduce((total, c) => total + (c.member_count || 0), 0),
-                status: 'active',
-                trilha_id: 1
+                members: coletivoInfo.circulos_coletivo.reduce((total, c) => total + Number(c.member_count || 0), 0),
+                status: 'active'
             };
             nodes.push(coletivoNode);
         }
@@ -1809,83 +1815,60 @@ function getInstanceLevel(type) {
 }
     
     let edges = [];
+    let note = '';
     
     // Gerar conexões baseadas no modo e nos dados reais
     switch (mode) {
         case 'assembly':
-            // No modo assembleia, todos convergem para uma assembleia central
-            const assembleiaNodes = nodes.filter(n => n.group === 'assembleia');
-            if (assembleiaNodes.length === 0) {
-                // Criar assembleia simulada se não existir
-                const assemblyNode = { 
-                    id: Math.max(...nodes.map(n => n.id)) + 1, 
-                    label: 'Assembleia Central', 
-                    group: 'assembleia', 
-                    level: 5,
-                    members: nodes.reduce((total, n) => total + (n.members || 0), 0),
-                    status: 'active'
-                };
-                nodes.push(assemblyNode);
+            // Todas as instâncias convergem para a assembleia ativa, se houver uma
+            const activeAssembly = findActiveAssembly(nodes);
+            if (!activeAssembly) {
+                note = 'Nenhuma assembleia ativa no momento, por isso não há ligações.';
+                break;
             }
-            
-            // Conectar todas as outras instâncias à assembleia
-            const assemblyId = assembleiaNodes.length > 0 ? assembleiaNodes[0].id : nodes[nodes.length - 1].id;
             nodes.forEach(node => {
                 if (node.group !== 'assembleia') {
-                    edges.push({ from: node.id, to: assemblyId, arrows: 'to' });
+                    edges.push({ from: node.id, to: activeAssembly.id, arrows: 'to' });
                 }
             });
             break;
             
         case 'decentralized':
-            // No modo descentralizado, conectar baseado no modelo organizativo
-            const circulos = nodes.filter(n => n.group === 'circulo');
-            const nucleos = nodes.filter(n => n.group === 'nucleo');
-            const comunidades = nodes.filter(n => n.group === 'comunidade');
-            const coletivos = nodes.filter(n => n.group === 'coletivo');
-            const circulosColetivo = nodes.filter(n => n.is_coletivo_circle);
+            // Só os vínculos registrados entre as instâncias
+            const groups = Object.fromEntries(nodes.map(n => [n.id, n.group]));
+            qlParentLinks.forEach(link => {
+                const pair = [groups[link.source], groups[link.target]];
+                const style = pair.includes('coletivo') ? 'coletivo' : (pair.includes('comunidade') ? 'territorio' : 'projeto');
+                edges.push({ from: link.target, to: link.source, style });
+            });
             
-            // Conectar círculos do coletivo (trilha 01) ao coletivo
-            if (coletivos.length > 0) {
-                circulosColetivo.forEach(circulo => {
-                    edges.push({ from: circulo.id, to: coletivos[0].id, style: 'coletivo' });
+            // Coletivo identificado pela trilha: os círculos dessa trilha fazem parte dele
+            if (nodes.some(n => n.id === 'coletivo_qc')) {
+                nodes.filter(n => n.is_coletivo_circle).forEach(circulo => {
+                    edges.push({ from: circulo.id, to: 'coletivo_qc', style: 'coletivo' });
                 });
             }
             
-            // Conectar círculos de projetos (outras trilhas) aos núcleos
-            circulos.filter(c => !c.is_coletivo_circle).forEach(circulo => {
-                if (nucleos.length > 0) {
-                    // Conectar por proximidade territorial ou por projeto
-                    const targetNucleo = nucleos.find(n => n.trilha_id === circulo.trilha_id) || nucleos[0];
-                    edges.push({ from: circulo.id, to: targetNucleo.id, style: 'projeto' });
-                }
-            });
-            
-            // Conectar núcleos às comunidades
-            nucleos.forEach(nucleo => {
-                comunidades.forEach(comunidade => {
-                    edges.push({ from: nucleo.id, to: comunidade.id, style: 'territorio' });
-                });
-            });
-            
-            // Conectar coletivo às comunidades
-            if (coletivos.length > 0 && comunidades.length > 0) {
-                edges.push({ from: coletivos[0].id, to: comunidades[0].id, style: 'gestao', dashes: true });
+            // Vínculo com instância excluída ou fora do desenho não conta
+            edges = edges.filter(edge => groups[edge.from] && groups[edge.to]);
+            if (!edges.length) {
+                note = 'Nenhum vínculo registrado entre as instâncias.';
             }
             break;
             
         case 'inactive':
         default:
-            // No modo inativo, conectar aleatoriamente com linhas tracejadas
-            for (let i = 0; i < Math.min(3, nodes.length - 1); i++) {
-                const from = nodes[i];
-                const to = nodes[(i + 2) % nodes.length];
-                edges.push({ from: from.id, to: to.id, dashes: true });
-            }
+            // No modo inativo, conectar as instâncias que têm pessoas em comum
+            qlSharedMemberLinks.forEach(link => edges.push({ from: link.source, to: link.target }));
             break;
     }
     
-    return { nodes, edges };
+    return { nodes, edges, note };
+}
+
+// Assembleia em andamento, que fica no centro do grafo
+function findActiveAssembly(nodes) {
+    return nodes.find(n => n.group === 'assembleia' && n.status === 'active');
 }
 
 // Função para renderizar o grafo
@@ -1904,6 +1887,7 @@ function renderGovernanceGraph(container, data, mode) {
         circulo: '#3498db',
         nucleo: '#9b59b6',
         comunidade: '#27ae60',
+        coletivo: '#e67e22',
         assembleia: '#f39c12'
     };
     
@@ -1932,15 +1916,11 @@ function renderGovernanceGraph(container, data, mode) {
                     strokeWidth = '3';
                     break;
                 case 'projeto':
-                    strokeColor = '#3498db'; // Azul para vínculos de projeto/trilha
+                    strokeColor = '#3498db'; // Azul para vínculos entre círculos e núcleos
                     strokeWidth = '2';
                     break;
                 case 'territorio':
                     strokeColor = '#27ae60'; // Verde para vínculos territoriais
-                    strokeWidth = '2';
-                    break;
-                case 'gestao':
-                    strokeColor = '#f39c12'; // Laranja para vínculos de gestão
                     strokeWidth = '2';
                     break;
                 default:
@@ -2011,6 +1991,11 @@ function renderGovernanceGraph(container, data, mode) {
     const modeInfo = document.createElement('div');
     modeInfo.className = 'ql-graph-mode-info';
     modeInfo.innerHTML = getModeDescription(mode);
+    if (data.note) {
+        const note = document.createElement('p');
+        note.textContent = data.note;
+        modeInfo.appendChild(note);
+    }
     container.appendChild(modeInfo);
 }
 
@@ -2023,17 +2008,17 @@ function calculateNodePositions(nodes, mode) {
     const nucleos = nodes.filter(n => n.group === 'nucleo');
     const comunidades = nodes.filter(n => n.group === 'comunidade');
     const coletivos = nodes.filter(n => n.group === 'coletivo');
-    const assembleias = nodes.filter(n => n.group === 'assembleia');
     
     switch (mode) {
         case 'assembly':
             // Assembleia centralizada
-            assembleias.forEach(assembly => {
-                positions[assembly.id] = { x: 400, y: 200 }; // Centro
-            });
+            const activeAssembly = findActiveAssembly(nodes);
+            if (activeAssembly) {
+                positions[activeAssembly.id] = { x: 400, y: 200 }; // Centro
+            }
             
             // Posicionar outras instâncias ao redor da assembleia
-            const otherNodes = nodes.filter(n => n.group !== 'assembleia');
+            const otherNodes = nodes.filter(n => n !== activeAssembly);
             otherNodes.forEach((node, index) => {
                 const angle = (index * 2 * Math.PI) / otherNodes.length;
                 positions[node.id] = {
@@ -2052,7 +2037,7 @@ function calculateNodePositions(nodes, mode) {
             circulos.forEach((circulo, index) => {
                 positions[circulo.id] = { 
                     x: circleStartX + index * circleSpacing, 
-                    y: 80 
+                    y: 50 
                 };
             });
             
@@ -2062,7 +2047,7 @@ function calculateNodePositions(nodes, mode) {
             nucleos.forEach((nucleo, index) => {
                 positions[nucleo.id] = { 
                     x: nucleoStartX + index * nucleoSpacing, 
-                    y: 200 
+                    y: 145 
                 };
             });
             
@@ -2072,15 +2057,15 @@ function calculateNodePositions(nodes, mode) {
             comunidades.forEach((comunidade, index) => {
                 positions[comunidade.id] = { 
                     x: comunidadeStartX + index * comunidadeSpacing, 
-                    y: 320 
+                    y: 240 
                 };
             });
             
             // Coletivos no fundo (nível 4)
             coletivos.forEach((coletivo, index) => {
                 positions[coletivo.id] = { 
-                    x: 300 + index * 200, 
-                    y: 380 
+                    x: 400 - (coletivos.length - 1) * 100 + index * 200, 
+                    y: 335 
                 };
             });
             break;
@@ -2128,12 +2113,12 @@ function createArrow(from, to, color = '#34495e') {
 function getModeDescription(mode) {
     switch (mode) {
         case 'assembly':
-            return '<div style="background: #fff3cd; padding: 10px; border-radius: 4px; margin-top: 10px;"><strong>🗣️ Modo Assembleia Ativo:</strong> Todas as prerrogativas estão centralizadas na assembleia.</div>';
+            return '<div style="background: #fff3cd; padding: 10px; border-radius: 4px; margin-top: 10px;"><strong>🗣️ Modo Assembleia:</strong> Todas as prerrogativas ficam centralizadas na assembleia ativa.</div>';
         case 'decentralized':
-            return '<div style="background: #d4edda; padding: 10px; border-radius: 4px; margin-top: 10px;"><strong>🕸️ Modo Descentralizado:</strong> Organização distribuída por proximidade e responsabilidades.</div>';
+            return '<div style="background: #d4edda; padding: 10px; border-radius: 4px; margin-top: 10px;"><strong>🕸️ Modo Descentralizado:</strong> Organização distribuída por proximidade e responsabilidades. As linhas ligam cada instância àquela de que faz parte.</div>';
         case 'inactive':
         default:
-            return '<div style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-top: 10px;"><strong>😴 Coletivo Inativo:</strong> Participantes distribuídos aleatoriamente, sem coordenação ativa.</div>';
+            return '<div style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-top: 10px;"><strong>😴 Coletivo Inativo:</strong> Participantes distribuídos aleatoriamente, sem coordenação ativa. As linhas ligam instâncias com pessoas em comum.</div>';
     }
 }
 </script>

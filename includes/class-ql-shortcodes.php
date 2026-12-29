@@ -167,6 +167,7 @@ class QL_Shortcodes {
                 </div>
             <?php endif; ?>
 
+            <?php echo QL_Documents::render_section($project->id); ?>
             <?php echo QL_Project_Roles::get_instance()->render_public_section($project->id); ?>
             <?php echo QL_Project_Authors::get_instance()->render_public_section($project->id); ?>
             <?php echo $atts['mostrar_gestao'] === 'sim' ? QL_GC_Integration::get_instance()->render_public_section($project->id) : ''; ?>
@@ -204,7 +205,7 @@ class QL_Shortcodes {
 
         ob_start();
         ?>
-        <div class="ql-board-container" style="height: <?php echo esc_attr($atts['altura']); ?>">
+        <div class="ql-board-container" style="max-height: <?php echo esc_attr($atts['altura']); ?>">
             <?php echo $this->render_project_board($atts['projeto_id'], $atts['modo']); ?>
         </div>
 
@@ -408,7 +409,7 @@ class QL_Shortcodes {
                         <h3 class="ql-public-column-title"><?php echo esc_html($column['name']); ?></h3>
                         <span class="ql-public-column-count"><?php echo count($column['tasks']); ?></span>
                     </div>
-                    <div class="ql-public-tasks-list">
+                    <div class="ql-public-tasks-list" role="region" tabindex="0" aria-label="<?php echo esc_attr($column['name']); ?>">
                         <?php if (!empty($column['tasks'])): ?>
                             <?php foreach ($column['tasks'] as $task): ?>
                                 <div class="ql-public-task">
@@ -419,8 +420,8 @@ class QL_Shortcodes {
                                         </div>
                                     <?php endif; ?>
                                     <div class="ql-public-task-meta">
-                                        <div class="ql-public-task-priority priority-<?php echo esc_attr($task['priority'] ?? 2); ?>">
-                                            <?php echo esc_html($this->get_priority_label($task['priority'] ?? 2)); ?>
+                                        <div class="ql-public-task-priority priority-<?php echo esc_attr(QL_Public::get_priority_level($task['priority'] ?? 2)); ?>">
+                                            <?php echo esc_html(QL_Public::get_priority_label($task['priority'] ?? 2)); ?>
                                         </div>
                                         <?php if (!empty($task['due_date'])): ?>
                                             <div class="ql-public-task-due-date <?php echo (strtotime($task['due_date']) < time()) ? 'overdue' : ''; ?>">
@@ -854,27 +855,5 @@ class QL_Shortcodes {
         ];
 
         return $labels[$status] ?? ucfirst($status);
-    }
-
-    private function get_priority_label($priority) {
-        $labels_int = [
-            1 => __('Baixa', 'quilombo-lab'),
-            2 => __('Normal', 'quilombo-lab'),
-            3 => __('Alta', 'quilombo-lab'),
-            4 => __('Urgente', 'quilombo-lab')
-        ];
-
-        $labels_str = [
-            'low'    => __('Baixa', 'quilombo-lab'),
-            'normal' => __('Normal', 'quilombo-lab'),
-            'high'   => __('Alta', 'quilombo-lab'),
-            'urgent' => __('Urgente', 'quilombo-lab')
-        ];
-
-        if (is_numeric($priority)) {
-            return $labels_int[intval($priority)] ?? $labels_int[2];
-        }
-
-        return $labels_str[$priority] ?? __('Normal', 'quilombo-lab');
     }
 }

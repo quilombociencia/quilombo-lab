@@ -32,6 +32,18 @@ $functions = [
         'type' => 'read',
         'capabilities' => 'moodle/role:assign',
     ],
+    'local_quilombolab_send_notifications' => [
+        'classname' => 'local_quilombolab\external\send_notifications',
+        'description' => 'Delivers Quilombo Lab notices as Moodle notifications, following the preferences of each user.',
+        'type' => 'write',
+        'capabilities' => 'moodle/role:assign',
+    ],
+    'local_quilombolab_get_documents' => [
+        'classname' => 'local_quilombolab\external\get_documents',
+        'description' => 'Lists the project documents of each course, kept in a Folder activity, and creates the folder where it is missing.',
+        'type' => 'write',
+        'capabilities' => 'moodle/role:assign, moodle/course:manageactivities',
+    ],
     'local_quilombolab_get_my_tasks' => [
         'classname' => 'local_quilombolab\external\get_my_tasks',
         'description' => 'Shows the open tasks of the current user in all Quilombo Lab projects.',
